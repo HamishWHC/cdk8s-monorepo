@@ -1,0 +1,17 @@
+{
+	"$schema": "https://json.schemastore.org/tsconfig",
+	"include": ["main.ts"],
+	"compilerOptions": {
+		// What a consumer running TypeScript directly on Node would use.
+		"target": "ES2024",
+		"module": "NodeNext",
+		"moduleResolution": "NodeNext",
+		"lib": ["ES2024"],
+		"types": ["node"],
+		"strict": true,
+		"skipLibCheck": false,
+		"noEmit": true,
+		"verbatimModuleSyntax": true,
+		"erasableSyntaxOnly": true
+	}
+}
