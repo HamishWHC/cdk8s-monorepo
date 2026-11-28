@@ -1,5 +1,12 @@
 # cdk8s-opinionated-cli
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [0123d2d]
+  - cdk8s-local@0.4.0
+
 ## 0.4.1
 
 ### Patch Changes
