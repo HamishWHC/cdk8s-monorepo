@@ -1,5 +1,5 @@
 import { App, Chart } from "cdk8s";
-import { Deployment } from "cdk8s-plus-32";
+import { Deployment } from "cdk8s-plus-37";
 import { KbldConfig } from "../../src";
 
 const app = new App();
@@ -24,6 +24,7 @@ new KbldConfig(chart, "kbld", {
 		{
 			image: "some-image-name",
 			path: "/path/to/build/context",
+			docker: {},
 		},
 	],
 	destinations: [

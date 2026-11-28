@@ -1,43 +1,33 @@
 {
 	"name": "@hamishwhc/cdk8s-monorepo",
+	"version": "0.0.0",
 	"private": true,
+	"description": "Opinionated tools and libraries for CDK8s, and the homelab that uses them.",
+	"license": "MIT",
+	"type": "module",
 	"scripts": {
-		"lint": "turbo run lint",
+		"build": "turbo run build",
+		"check": "turbo run typecheck && pnpm run lint && pnpm run fmt:check",
 		"typecheck": "turbo run typecheck",
-		"dist": "turbo run dist",
-		"format": "prettier --write \"**/*.{ts,tsx,md}\"",
-		"cs": "changeset",
-		"version": "changeset version && rm bun.lock && bun i",
-		"publish-pkgs": "turbo run publish-pkg --concurrency=1 --output-logs new-only && changeset tag && git push --follow-tags",
-		"cloc": "cloc --exclude-dir=imports,dist $(git ls-files)"
+		"lint": "oxlint",
+		"lint:fix": "oxlint --fix",
+		"fmt": "oxfmt",
+		"fmt:check": "oxfmt --check",
+		"cloc": "cloc --vcs=git --fullpath --not-match-d='/src/imports(/|$)' --not-match-f='/pnpm-lock\\.yaml$'",
+		"prepare": "lefthook install"
 	},
 	"devDependencies": {
-		"@changesets/cli": "^2.29.8",
-		"prettier": "catalog:",
-		"turbo": "^2.8.3",
+		"lefthook": "catalog:",
+		"oxfmt": "catalog:",
+		"oxlint": "catalog:",
+		"turbo": "catalog:",
 		"typescript": "catalog:"
 	},
-	"workspaces": {
-		"packages": [
-			"apps/*",
-			"packages/*"
-		],
-		"catalog": {
-			"arktype": "^2.1.26",
-			"cdk8s": "^2.70.28",
-			"cdk8s-cli": "^2.203.3",
-			"cdk8s-plus-32": "^2.5.7",
-			"constructs": "^10.4.3",
-			"@types/bun": "^1.3.8",
-			"eslint": "^9.34.0",
-			"typescript": "^5.9.3",
-			"cmd-ts": "^0.14.3",
-			"tsdown": "^0.20.2",
-			"prettier": "^3.6.2"
+	"devEngines": {
+		"packageManager": {
+			"name": "pnpm",
+			"version": "^12.23.0",
+			"onFail": "download"
 		}
-	},
-	"packageManager": "bun@1.3.8",
-	"engines": {
-		"bun": ">=1.3.8"
 	}
 }

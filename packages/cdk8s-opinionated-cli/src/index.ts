@@ -26,14 +26,17 @@ export async function cdk8sOpinionatedCliCommands<
 >(
 	config: Config<Arguments, Data, LocalArguments, EnabledCommands>,
 ): Promise<Commands<Arguments, LocalArguments, EnabledCommands>> {
+	// oxlint-disable-next-line typescript/consistent-type-assertions -- TS can't narrow `EnabledCommands` from the `enabled` checks
 	return {
 		...(config.subcommands.local?.enabled === true
 			? {
+					// oxlint-disable-next-line typescript/consistent-type-assertions -- TS can't narrow `EnabledCommands` from the `enabled` checks
 					local: await localCommand(config as Config<Arguments, Data, LocalArguments, { local: true }>),
 				}
 			: {}),
 		...(config.subcommands.synth?.enabled !== false
 			? {
+					// oxlint-disable-next-line typescript/consistent-type-assertions -- TS can't narrow `EnabledCommands` from the `enabled` checks
 					synth: await synthCommand(config as Config<Arguments, Data, LocalArguments, { synth: true }>),
 				}
 			: {}),

@@ -41,15 +41,13 @@ export const image = (scope: Construct, options: ImageBuildOptions) => {
 		source: {
 			image: options.name,
 			path: options.context,
-			builder: {
-				docker: {
-					buildx: {
-						file: options.dockerfile,
-						target: options.target,
-						rawOptions: options.args,
-						noCache: options.noCache ?? config.images.noCache,
-						pull: options.pull ?? config.images.pull,
-					},
+			docker: {
+				buildx: {
+					file: options.dockerfile,
+					target: options.target,
+					rawOptions: options.args,
+					noCache: options.noCache ?? config.images.noCache,
+					pull: options.pull ?? config.images.pull,
 				},
 			},
 		},

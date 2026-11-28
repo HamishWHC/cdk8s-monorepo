@@ -1,5 +1,5 @@
 import type { Duration } from "cdk8s";
-import { Secret, type ISecret } from "cdk8s-plus-32";
+import { Secret, type ISecret } from "cdk8s-plus-37";
 import { Construct } from "constructs";
 import {
 	Certificate,

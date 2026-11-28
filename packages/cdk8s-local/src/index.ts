@@ -1,24 +1,26 @@
-import type { ArgTypes } from "@hamishwhc/cdk8s-monorepo-utils/cmd-ts-types";
+import type { ArgTypes, Output } from "@hamishwhc/cdk8s-monorepo-utils/cmd-ts-types";
 import { logger } from "@hamishwhc/cdk8s-monorepo-utils/logger";
 import { resolveThunk } from "@hamishwhc/cdk8s-monorepo-utils/thunk";
-import { $ } from "bun";
 import { KbldConfig } from "cdk8s-kbld2";
 import { binary, command, run, type Runner } from "cmd-ts";
 import type { ArgParser } from "cmd-ts/dist/cjs/argparser";
-import type { Output } from "cmd-ts/dist/cjs/command";
 import type { Aliased, Descriptive, Named, PrintHelp, ProvidesHelp, Versioned } from "cmd-ts/dist/cjs/helpdoc";
 import { ConstructOrder } from "constructs";
-import { rm } from "fs/promises";
+import { $, ExecaError } from "execa";
 import isWsl from "is-wsl";
-import path from "path";
+import { mkdir, rm } from "node:fs/promises";
+import path from "node:path";
 import type { Config } from "./config";
 import { defaultArgs, type DefaultArgs } from "./default-args";
 import { getK3dNodes } from "./get-k3d-nodes";
 import { getRegistry } from "./get-registry";
 import { resolveK3dConfig, type K3dConfigResolution } from "./k3d-config";
-import { checkRequirements, DEFAULT_REQUIREMENTS, type CommonRequirements } from "./requirements";
+import { checkRequirements, CommonRequirements, DEFAULT_REQUIREMENTS } from "./requirements";
 
-type ManifestSource = { type: "directory"; path: string } | { type: "buffer"; buffer: ArrayBuffer };
+type ManifestSource = { type: "directory"; path: string } | { type: "buffer"; buffer: Uint8Array };
+
+// Output goes to the terminal, as with a shell.
+const $$ = $({ stdout: "inherit", stderr: "inherit" });
 
 export type {
 	BindMountVolume,
@@ -33,7 +35,8 @@ export type {
 export type { RegistryInfo } from "./get-registry";
 export { isPortFree } from "./free-port";
 export { getK3dNodes, type K3dNode } from "./get-k3d-nodes";
-export { CommonRequirements, Config, DefaultArgs, isWsl };
+export type { Config, DefaultArgs };
+export { CommonRequirements, isWsl };
 
 export type Command<Arguments extends ArgTypes> = ArgParser<Output<DefaultArgs & Arguments>> &
 	PrintHelp &
@@ -55,6 +58,7 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 		description:
 			config.command?.description ?? "Synthesises, builds and deploys your CDK8s app to a local k3d cluster.",
 		args: {
+			// oxlint-disable-next-line typescript/no-non-null-assertion -- spreading `undefined` adds nothing, and `!` keeps cmd-ts's argument types inferred
 			...config.args!,
 			...defaultArgs,
 		},
@@ -65,17 +69,18 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 
 			const ctx = {
 				...startupCtx,
+				// oxlint-disable-next-line typescript/consistent-type-assertions -- without a startup hook there's no `Data`; `{}` stands in for it
 				data: (await config.hooks?.startup?.(startupCtx)) ?? ({} as Data),
 			};
 
 			const clusterName = (await resolveThunk(config.clusterName, ctx)) ?? "cdk8s-local";
 
-			const clusterGetProc = await $`k3d cluster get ${clusterName}`.throws(false).quiet();
+			const clusterGetProc = await $({ reject: false })`k3d cluster get ${clusterName}`;
 			let create = true;
 			if (clusterGetProc.exitCode === 0) {
 				if (args.recreate) {
 					logger.info("Deleting existing k3d cluster...");
-					await $`k3d cluster delete ${clusterName}`.quiet();
+					await $`k3d cluster delete ${clusterName}`;
 				} else {
 					create = false;
 				}
@@ -109,7 +114,7 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 				logger.info(
 					"Synth complete, skipping build and deploy, find manifests in " + path.relative(process.cwd(), app.outdir),
 				);
-				return;
+				return undefined;
 			}
 
 			if (k3dConfigResolution) {
@@ -119,36 +124,38 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 					k3dConfigResolution.originalConfig.configureCilium = false;
 				}
 
-				for (const volume of k3dConfigResolution.originalConfig?.volumes ?? []) {
-					if (volume.deleteOnClusterCreate) {
-						await rm(volume.hostPath, { recursive: true, force: true });
-					}
-					await $`mkdir -p ${volume.hostPath}`;
-				}
+				await Promise.all(
+					(k3dConfigResolution.originalConfig?.volumes ?? []).map(async (volume) => {
+						if (volume.deleteOnClusterCreate) {
+							await rm(volume.hostPath, { recursive: true, force: true });
+						}
+						await mkdir(volume.hostPath, { recursive: true });
+					}),
+				);
 
-				const configBuffer = Buffer.from(k3dConfigResolution.resolvedConfig, "utf-8");
-				await $`k3d cluster create -c - < ${configBuffer}`;
+				await $$({ input: k3dConfigResolution.resolvedConfig, stdin: "pipe" })`k3d cluster create -c -`;
 
 				if (k3dConfigResolution.originalConfig?.configureCilium) {
 					const nodes = await getK3dNodes(clusterName);
-					for (const { name, role } of nodes) {
-						if (role !== "server" && role !== "agent") {
-							continue;
-						}
-
-						// Magic to make Cilium work on MacOS (and hopefully Linux) Docker Desktop/OrbStack:
+					// Magic to make Cilium work on MacOS (and hopefully Linux) Docker Desktop/OrbStack:
 						// - https://sandstorm.de/blog/posts/running-cilium-in-k3s-and-k3d-lightweight-kubernetes-on-mac-os-for-development
 						// - https://github.com/cilium/cilium/issues/10516
 						// - https://github.com/k3d-io/k3d/issues/363
 						// - https://docs.cilium.io/en/v1.14/installation/rancher-desktop/#rancher-desktop-install
-						// - https://github.com/istio/istio/issues/54865
-						await $`docker exec ${name} mount bpffs /sys/fs/bpf -t bpf`;
-						await $`docker exec ${name} mount --make-shared /sys/fs/bpf`;
-						await $`docker exec ${name} mkdir -p /run/cilium/cgroupv2`;
-						await $`docker exec ${name} mount -t cgroup2 none /run/cilium/cgroupv2`;
-						await $`docker exec ${name} mount --make-shared /run/cilium/cgroupv2`;
-						await $`docker exec ${name} mount --make-rshared /var/run`;
-					}
+					// - https://github.com/istio/istio/issues/54865
+					const script = [
+						"mount bpffs /sys/fs/bpf -t bpf",
+						"mount --make-shared /sys/fs/bpf",
+						"mkdir -p /run/cilium/cgroupv2",
+						"mount -t cgroup2 none /run/cilium/cgroupv2",
+						"mount --make-shared /run/cilium/cgroupv2",
+						"mount --make-rshared /var/run",
+					].join(" && ");
+					await Promise.all(
+						nodes
+							.filter(({ role }) => role === "server" || role === "agent")
+							.map(({ name }) => $$`docker exec ${name} sh -c ${script}`),
+					);
 				}
 			}
 
@@ -156,10 +163,10 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 			if (app.node.findAll(ConstructOrder.POSTORDER).find((c) => c instanceof KbldConfig)) {
 				logger.info("Detected kbld config construct, running kbld...");
 				try {
-					manifestSource = { type: "buffer" as const, buffer: await $`kbld -f ${app.outdir}`.arrayBuffer() };
+					const { stdout } = await $({ encoding: "buffer", stderr: "inherit" })`kbld -f ${app.outdir}`;
+					manifestSource = { type: "buffer" as const, buffer: stdout };
 				} catch (e) {
-					if (e instanceof $.ShellError) {
-						logger.error(e.stderr.toString("utf-8"));
+					if (e instanceof ExecaError) {
 						logger.fatal("Failed to build images from manifests.");
 						return 1;
 					}
@@ -173,15 +180,15 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 
 			if (args.build) {
 				if (manifestSource.type === "buffer") {
-					process.stdout.write(Buffer.from(manifestSource.buffer));
+					process.stdout.write(manifestSource.buffer);
 				}
-				return;
+				return undefined;
 			}
 
 			logger.info("Applying manifests to local cluster...");
 
 			// The cluster's context is never switched to (see `resolveK3dConfig`), so target it explicitly.
-			const contextCheck = await $`kubectl config get-contexts ${kubeContext}`.throws(false).quiet();
+			const contextCheck = await $({ reject: false })`kubectl config get-contexts ${kubeContext}`;
 			if (contextCheck.exitCode !== 0) {
 				logger.fatal(
 					`kubectl context ${kubeContext} does not exist. Run \`k3d kubeconfig merge ${clusterName}\` or recreate the cluster.`,
@@ -197,12 +204,12 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 			try {
 				const commonArguments = ["-y", "-a", clusterName, "--kubeconfig-context", kubeContext];
 				if (manifestSource.type === "directory") {
-					await $`kapp deploy ${commonArguments} -f ${manifestSource.path}`;
+					await $$`kapp deploy ${commonArguments} -f ${manifestSource.path}`;
 				} else {
-					await $`kapp deploy ${commonArguments} -f - < ${manifestSource.buffer}`;
+					await $$({ input: manifestSource.buffer, stdin: "pipe" })`kapp deploy ${commonArguments} -f -`;
 				}
 			} catch (e) {
-				if (e instanceof $.ShellError) {
+				if (e instanceof ExecaError) {
 					logger.fatal("Failed to deploy manifests to local cluster.");
 					return 1;
 				}
@@ -210,6 +217,7 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 			}
 
 			logger.info("Local deployment successful.");
+			return undefined;
 		},
 	});
 }

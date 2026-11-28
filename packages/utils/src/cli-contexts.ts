@@ -9,7 +9,7 @@ export interface CommonStartupContext<Args, Key extends CommandKey = CommandKey>
 	/**
 	 * Indicates which command is being executed.
 	 */
-	command: CommandKey;
+	command: Key;
 }
 
 export interface CommonContext<Args, Data, Key extends CommandKey = CommandKey>

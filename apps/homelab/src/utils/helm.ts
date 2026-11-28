@@ -1,4 +1,4 @@
-import { $ } from "bun";
+import { $ } from "execa";
 
 export const HELM_REPOS = [
 	{ repo: "jetstack", url: "https://charts.jetstack.io" },
@@ -13,7 +13,6 @@ export const HELM_REPOS = [
 ];
 
 export async function addHelmRepos() {
-	for (const { repo, url } of HELM_REPOS) {
-		await $`helm repo add ${repo} ${url}`.quiet();
-	}
+	// helm locks its repository file, so these can run at once.
+	await Promise.all(HELM_REPOS.map(({ repo, url }) => $`helm repo add ${repo} ${url}`));
 }

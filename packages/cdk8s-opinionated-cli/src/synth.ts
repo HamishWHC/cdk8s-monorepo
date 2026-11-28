@@ -1,14 +1,13 @@
-import type { ArgTypes } from "@hamishwhc/cdk8s-monorepo-utils/cmd-ts-types";
+import type { ArgTypes, Output } from "@hamishwhc/cdk8s-monorepo-utils/cmd-ts-types";
 import { logger } from "@hamishwhc/cdk8s-monorepo-utils/logger";
-import { $ } from "bun";
 import { KbldConfig } from "cdk8s-kbld2";
 import { boolean, command, flag, type Runner } from "cmd-ts";
 import type { ArgParser } from "cmd-ts/dist/cjs/argparser";
-import type { Output } from "cmd-ts/dist/cjs/command";
 import type { Aliased, Descriptive, Named, PrintHelp, ProvidesHelp, Versioned } from "cmd-ts/dist/cjs/helpdoc";
 import { ConstructOrder } from "constructs";
-import { rm } from "fs/promises";
-import path from "path";
+import { $, ExecaError } from "execa";
+import { rm } from "node:fs/promises";
+import path from "node:path";
 import type { Config } from "./config";
 
 export const defaultArgs = {
@@ -39,12 +38,14 @@ export async function synthCommand<Arguments extends ArgTypes, Data, LocalArgume
 				long: "no-build",
 				description: "only synthesise the manifests, do not build resulting manifests with kbld",
 			}),
+			// oxlint-disable-next-line typescript/no-non-null-assertion -- spreading `undefined` adds nothing, and `!` keeps cmd-ts's argument types inferred
 			...config.args!,
 		},
 		async handler(args) {
 			const startupCtx = { args, command: "synth" as const };
 			const ctx = {
 				...startupCtx,
+				// oxlint-disable-next-line typescript/consistent-type-assertions -- without a startup hook there's no `Data`; `{}` stands in for it
 				data: (await config.hooks?.startup?.(startupCtx)) ?? ({} as Data),
 			};
 
@@ -56,23 +57,23 @@ export async function synthCommand<Arguments extends ArgTypes, Data, LocalArgume
 
 			if (args.noBuild) {
 				logger.info("Synth complete, skipping build, find manifests in " + path.relative(process.cwd(), app.outdir));
-				return;
+				return undefined;
 			}
 
 			if (app.node.findAll(ConstructOrder.POSTORDER).find((c) => c instanceof KbldConfig)) {
 				logger.info("Detected kbld config construct, running kbld...");
 				try {
-					const buffer = await $`kbld -f ${app.outdir}`.arrayBuffer();
-					process.stdout.write(Buffer.from(buffer));
+					const { stdout } = await $({ encoding: "buffer", stderr: "inherit" })`kbld -f ${app.outdir}`;
+					process.stdout.write(stdout);
 				} catch (e) {
-					if (e instanceof $.ShellError) {
-						logger.error(e.stderr.toString("utf-8"));
+					if (e instanceof ExecaError) {
 						logger.fatal("Failed to build images from manifests.");
 						return 1;
 					}
 					throw e;
 				}
 			}
+			return undefined;
 		},
 	});
 }

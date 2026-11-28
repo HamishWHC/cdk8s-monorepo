@@ -1,20 +1,18 @@
 {
 	"$schema": "./node_modules/turbo/schema.json",
-	"ui": "tui",
 	"tasks": {
-		"lint": {
-			"dependsOn": ["^lint"]
+		"build": {
+			"dependsOn": [
+				"^build"
+			],
+			"outputs": [
+				"dist/**"
+			]
 		},
 		"typecheck": {
-			"dependsOn": ["^typecheck"]
-		},
-		"dist": {
-			"dependsOn": ["^dist"],
-			"outputs": ["dist/**"]
-		},
-		"publish-pkg": {
-			"dependsOn": ["^dist", "dist", "^publish-pkg"],
-			"cache": false
+			"dependsOn": [
+				"^typecheck"
+			]
 		}
 	}
 }

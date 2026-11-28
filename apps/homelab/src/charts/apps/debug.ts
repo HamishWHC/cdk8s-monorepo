@@ -1,5 +1,5 @@
 import { Chart, Duration, type ChartProps } from "cdk8s";
-import { Deployment, Probe, Protocol, Service } from "cdk8s-plus-32";
+import { Deployment, Probe, Protocol, Service } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
 import { HTTPGateway } from "../../constructs/http-gateway";
 import { HttpRoute } from "../../imports/gateway.networking.k8s.io";

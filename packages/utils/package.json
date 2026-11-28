@@ -1,34 +1,52 @@
 {
 	"name": "@hamishwhc/cdk8s-monorepo-utils",
 	"version": "0.2.0",
-	"private": false,
+	"description": "Utilities shared by the cdk8s-monorepo packages.",
+	"keywords": [
+		"cdk8s"
+	],
+	"homepage": "https://github.com/HamishWHC/cdk8s-monorepo/tree/main/packages/utils#readme",
+	"bugs": {
+		"url": "https://github.com/HamishWHC/cdk8s-monorepo/issues"
+	},
+	"license": "MIT",
+	"author": "HamishWHC",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/HamishWHC/cdk8s-monorepo.git",
+		"directory": "packages/utils"
+	},
+	"files": [
+		"dist",
+		"src"
+	],
 	"type": "module",
-	"scripts": {
-		"lint": "eslint . --max-warnings 0",
-		"typecheck": "tsc --noEmit",
-		"dist": "bun --bun tsdown",
-		"publish-pkg": "bun publish --tolerate-republish --access public"
-	},
-	"dependencies": {
-		"cmd-ts": "catalog:",
-		"tslog": "^4.10.2"
-	},
-	"devDependencies": {
-		"@hamishwhc/cdk8s-monorepo-eslint-config": "workspace:*",
-		"@hamishwhc/cdk8s-monorepo-typescript-config": "workspace:*",
-		"tsdown": "catalog:"
-	},
+	"sideEffects": false,
 	"exports": {
-		".": {
-			"bun": "./src/index.ts",
-			"types": "./dist/index.d.mts",
-			"default": "./dist/index.mjs"
-		},
 		"./*": {
-			"bun": "./src/*.ts",
+			"@hamishwhc/cdk8s-source": "./src/*.ts",
 			"types": "./dist/*.d.mts",
 			"default": "./dist/*.mjs"
 		},
 		"./package.json": "./package.json"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "tsdown",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"cmd-ts": "^0.15.0",
+		"tslog": "^5.5.0"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"tsdown": "catalog:",
+		"typescript": "catalog:"
+	},
+	"engines": {
+		"node": ">=22"
 	}
 }

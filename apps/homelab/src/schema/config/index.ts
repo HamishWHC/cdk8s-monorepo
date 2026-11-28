@@ -1,8 +1,9 @@
 import { createContext } from "cdk-typed-context";
 import type { Construct } from "constructs";
-import { readFileSync } from "fs";
-import { mkdir, writeFile } from "fs/promises";
-import path from "path";
+import { readFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { parse } from "yaml";
 import { z } from "zod";
 import { APP_ROOT } from "../../utils/paths";
 import { ACMEConfig, DomainConfig } from "./dns";
@@ -34,7 +35,7 @@ export function readConfig(filename: string) {
 
 	let unvalidatedConfig;
 	try {
-		unvalidatedConfig = Bun.YAML.parse(text);
+		unvalidatedConfig = parse(text);
 	} catch {
 		throw new Error(`Could not parse YAML config from file ${filename}.`);
 	}

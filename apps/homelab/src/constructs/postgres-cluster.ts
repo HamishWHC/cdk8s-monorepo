@@ -1,4 +1,4 @@
-import { Secret } from "cdk8s-plus-32";
+import { Secret } from "cdk8s-plus-37";
 import { Construct } from "constructs";
 import { Cluster } from "../imports/postgresql.cnpg.io";
 

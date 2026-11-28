@@ -1,8 +1,7 @@
 import { Chart, Size, type ChartProps } from "cdk8s";
-import { Deployment, Service } from "cdk8s-plus-32";
+import { Deployment, Service } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
 import { PersistentVolume } from "../../constructs/persistent-volume";
-import { getConfig } from "../../schema/config";
 import { containerDefaults } from "../../utils/container-defaults";
 import { workloadDefaults } from "../../utils/pod-defaults";
 import { addNamespace } from "../system/namespaces";
@@ -16,7 +15,6 @@ export class OpenLDAPChart extends Chart {
 		super(scope, id, props);
 		addNamespace(this, { name: props?.namespace });
 
-		const config = getConfig(this);
 
 		this.pvc = new PersistentVolume(this, "pvc", {
 			size: Size.gibibytes(1),

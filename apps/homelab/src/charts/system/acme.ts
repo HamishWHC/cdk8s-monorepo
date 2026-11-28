@@ -1,6 +1,6 @@
 import { assert } from "@hamishwhc/cdk8s-monorepo-utils/assert";
 import { Chart, Duration } from "cdk8s";
-import { Secret, type ISecret } from "cdk8s-plus-32";
+import { Secret, type ISecret } from "cdk8s-plus-37";
 import { Construct } from "constructs";
 import { CA } from "../../constructs/ca";
 import { ClusterIssuer } from "../../imports/cert-manager.io";
@@ -43,10 +43,10 @@ export class ACMEChart extends Chart {
 							name: this.privateKeySecret.name,
 						},
 						solvers: Object.values(config.domains).map((d) => {
-							const scope = new Construct(this, `solver-${d.domain}`);
+							const solverScope = new Construct(this, `solver-${d.domain}`);
 							assert(d.credentials, `DNS credentials must be provided for domain ${d.domain} when ACME is enabled.`);
 							return {
-								dns01: makeSolver(scope, d.credentials),
+								dns01: makeSolver(solverScope, d.credentials),
 							};
 						}),
 					},

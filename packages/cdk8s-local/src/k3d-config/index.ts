@@ -1,5 +1,5 @@
 import type { Awaitable } from "@hamishwhc/cdk8s-monorepo-utils/awaitable";
-import { YAML } from "bun";
+import { stringify } from "yaml";
 import { isPortFree } from "../free-port";
 import { registryInfo, type RegistryInfo } from "../get-registry";
 import type { K3DSimpleConfigV1Alpha5, NodeFilters } from "./v1alpha5";
@@ -11,17 +11,15 @@ function randomRegistryName() {
 	return `registry-${randomHex}.k3d.hamishwhc.com`;
 }
 
+const randomPort = () => 10000 + Math.floor(Math.random() * 50000);
+
 async function randomRegistryPort() {
-	for (let attempt = 0; attempt < 20; attempt++) {
-		const port = 10000 + Math.floor(Math.random() * 50000);
-		if (await isPortFree(port)) {
-			return port;
-		}
-	}
-	return 10000 + Math.floor(Math.random() * 50000);
+	const candidates = Array.from({ length: 20 }, randomPort);
+	const free = await Promise.all(candidates.map((port) => isPortFree(port)));
+	return candidates.find((_, i) => free[i]) ?? randomPort();
 }
 
-export { K3DSimpleConfigV1Alpha5 };
+export type { K3DSimpleConfigV1Alpha5 };
 export type K3dSimpleConfig = K3DSimpleConfigV1Alpha5;
 
 export interface BindMountVolume {
@@ -231,14 +229,12 @@ export async function resolveK3dConfig(name: string, config: K3dConfig | undefin
 					// Images are pushed to and referenced by `localhost:<port>` (see `RegistryInfo.pushAddress`),
 					// which inside a node would be the node itself, so point it at the registry container.
 					// k3d treats a single-line value as a file path, so this must be block-style (multi-line) YAML.
-					config: YAML.stringify(
-						{ mirrors: { [registry.pushAddress]: { endpoint: [`http://${registry.name}:5000`] } } },
-						null,
-						2,
-					),
+					config: stringify({
+						mirrors: { [registry.pushAddress]: { endpoint: [`http://${registry.name}:5000`] } },
+					}),
 				}
 			: undefined,
-		env: config?.env?.map(({ name, value, nodeFilters }) => ({ envVar: `${name}=${value}`, nodeFilters })) ?? [],
+		env: config?.env?.map((env) => ({ envVar: `${env.name}=${env.value}`, nodeFilters: env.nodeFilters })) ?? [],
 		options: {
 			// Add the cluster's context to the kubeconfig, but never switch to it: several clusters (e.g. one per git
 			// worktree) may exist at once, and switching would silently retarget whatever else uses the current context.
@@ -251,7 +247,7 @@ export async function resolveK3dConfig(name: string, config: K3dConfig | undefin
 					...(config?.disableTraefik ? ["--disable=traefik"] : []),
 					...(config?.disableServiceLB ? ["--disable=servicelb"] : []),
 				].map((arg) =>
-					typeof arg === "string" ? { arg, nodeFilters: ["all"] } : { ...arg, nodeFilters: arg.nodeFilters ?? ["all"] },
+					typeof arg === "string" ? { arg, nodeFilters: ["all"] } : { arg: arg.arg, nodeFilters: arg.nodeFilters ?? ["all"] },
 				),
 			},
 		},
@@ -259,7 +255,7 @@ export async function resolveK3dConfig(name: string, config: K3dConfig | undefin
 
 	let resolvedConfig = config?.config ? await config?.config(autoConfig, registry) : autoConfig;
 	if (typeof resolvedConfig !== "string") {
-		resolvedConfig = YAML.stringify(resolvedConfig, null, 2);
+		resolvedConfig = stringify(resolvedConfig);
 	}
 
 	return { originalConfig: config, autoConfig, resolvedConfig, registry };

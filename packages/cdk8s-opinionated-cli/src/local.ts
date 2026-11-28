@@ -11,9 +11,9 @@ export async function localCommand<Arguments extends ArgTypes, Data, LocalArgume
 		synth: config.synth,
 		...config.subcommands.local,
 		args: {
-			// Spreading `undefined` is safe and results in no additional arguments, which is the expected behaviour.
+			// oxlint-disable-next-line typescript/no-non-null-assertion -- spreading `undefined` adds nothing, and `!` keeps cmd-ts's argument types inferred
 			...config.args!,
-			// eslint-disable-next-line @typescript-eslint/no-non-null-asserted-optional-chain
+			// oxlint-disable-next-line typescript/no-non-null-assertion, typescript/no-non-null-asserted-optional-chain -- as above
 			...config.subcommands.local?.args!,
 		},
 		hooks: {

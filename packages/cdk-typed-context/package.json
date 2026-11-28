@@ -1,30 +1,55 @@
 {
 	"name": "cdk-typed-context",
 	"version": "0.3.0",
+	"description": "Strongly typed contexts for constructs-based projects (CDK8s, AWS CDK, ...).",
+	"keywords": [
+		"cdk",
+		"cdk8s",
+		"constructs",
+		"context"
+	],
+	"homepage": "https://github.com/HamishWHC/cdk8s-monorepo/tree/main/packages/cdk-typed-context#readme",
+	"bugs": {
+		"url": "https://github.com/HamishWHC/cdk8s-monorepo/issues"
+	},
+	"license": "MIT",
+	"author": "HamishWHC",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/HamishWHC/cdk8s-monorepo.git",
+		"directory": "packages/cdk-typed-context"
+	},
+	"files": [
+		"dist",
+		"src"
+	],
 	"type": "module",
-	"private": false,
-	"scripts": {
-		"lint": "eslint . --max-warnings 0",
-		"typecheck": "tsc --noEmit",
-		"dist": "bun --bun tsdown",
-		"publish-pkg": "bun publish --tolerate-republish"
-	},
-	"dependencies": {
-		"@hamishwhc/cdk8s-monorepo-typescript-config": "workspace:*",
-		"constructs": "catalog:"
-	},
-	"devDependencies": {
-		"@hamishwhc/cdk8s-monorepo-eslint-config": "workspace:*",
-		"@hamishwhc/cdk8s-monorepo-utils": "workspace:*",
-		"tsdown": "catalog:",
-		"eslint": "catalog:",
-		"typescript": "catalog:"
-	},
+	"sideEffects": false,
 	"exports": {
 		".": {
-			"bun": "./src/index.ts",
+			"@hamishwhc/cdk8s-source": "./src/index.ts",
+			"types": "./dist/index.d.mts",
 			"default": "./dist/index.mjs"
 		},
 		"./package.json": "./package.json"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "tsdown",
+		"typecheck": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"constructs": "catalog:",
+		"tsdown": "catalog:",
+		"typescript": "catalog:"
+	},
+	"peerDependencies": {
+		"constructs": "^10.8.1"
+	},
+	"engines": {
+		"node": ">=22"
 	}
 }

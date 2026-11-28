@@ -1,5 +1,5 @@
 import { Size } from "cdk8s";
-import { PersistentVolumeAccessMode, PersistentVolumeClaim, Volume } from "cdk8s-plus-32";
+import { PersistentVolumeAccessMode, PersistentVolumeClaim, Volume } from "cdk8s-plus-37";
 import { Construct } from "constructs";
 import type { StorageClassName } from "../utils/storage-class-names";
 
