@@ -12,8 +12,10 @@ export interface CommonStartupContext<Args, Key extends CommandKey = CommandKey>
 	command: Key;
 }
 
-export interface CommonContext<Args, Data, Key extends CommandKey = CommandKey>
-	extends CommonStartupContext<Args, Key> {
+export interface CommonContext<Args, Data, Key extends CommandKey = CommandKey> extends CommonStartupContext<
+	Args,
+	Key
+> {
 	/**
 	 * Your custom context data.
 	 */

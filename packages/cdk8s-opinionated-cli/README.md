@@ -23,7 +23,8 @@ await cdk8sOpinionatedCli({
 			type: optional(string),
 			long: "some-custom-arg",
 			short: "a",
-			description: "a custom argument you can use for whatever you want, i usually use one to select a config file.",
+			description:
+				"a custom argument you can use for whatever you want, i usually use one to select a config file.",
 		}),
 	},
 	async synth({ args: { someCustomArg } }) {

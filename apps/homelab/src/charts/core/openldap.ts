@@ -15,7 +15,6 @@ export class OpenLDAPChart extends Chart {
 		super(scope, id, props);
 		addNamespace(this, { name: props?.namespace });
 
-
 		this.pvc = new PersistentVolume(this, "pvc", {
 			size: Size.gibibytes(1),
 		});

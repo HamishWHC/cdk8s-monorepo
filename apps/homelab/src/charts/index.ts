@@ -31,7 +31,10 @@ export class RootConstruct extends Construct {
 
 	imageBuilder: ImageBuilder;
 
-	constructor(scope: Construct, { config, environment, defaultNamespaceName, defaultChartProps }: RootConstructProps) {
+	constructor(
+		scope: Construct,
+		{ config, environment, defaultNamespaceName, defaultChartProps }: RootConstructProps,
+	) {
 		super(scope, "default");
 
 		defaultChartProps = {

@@ -54,76 +54,76 @@ new KbldConfig(this, "kbld", {
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: simple-example-deployment-c81d9144
+    name: simple-example-deployment-c81d9144
 spec:
-  minReadySeconds: 0
-  progressDeadlineSeconds: 600
-  replicas: 2
-  selector:
-    matchLabels:
-      cdk8s.io/metadata.addr: simple-example-deployment-c8904b4a
-  strategy:
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
-    type: RollingUpdate
-  template:
-    metadata:
-      labels:
-        cdk8s.io/metadata.addr: simple-example-deployment-c8904b4a
-    spec:
-      automountServiceAccountToken: false
-      containers:
-        - image: some-image-name
-          imagePullPolicy: Always
-          name: main
-          resources:
-            limits:
-              cpu: 1500m
-              memory: 2048Mi
-            requests:
-              cpu: 1000m
-              memory: 512Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            privileged: false
-            readOnlyRootFilesystem: true
-            runAsNonRoot: true
-        - image: nginx:latest
-          imagePullPolicy: Always
-          name: main
-          resources:
-            limits:
-              cpu: 1500m
-              memory: 2048Mi
-            requests:
-              cpu: 1000m
-              memory: 512Mi
-          securityContext:
-            allowPrivilegeEscalation: false
-            privileged: false
-            readOnlyRootFilesystem: true
-            runAsNonRoot: true
-      dnsPolicy: ClusterFirst
-      hostNetwork: false
-      restartPolicy: Always
-      securityContext:
-        fsGroupChangePolicy: Always
-        runAsNonRoot: true
-      setHostnameAsFQDN: false
-      shareProcessNamespace: false
-      terminationGracePeriodSeconds: 30
+    minReadySeconds: 0
+    progressDeadlineSeconds: 600
+    replicas: 2
+    selector:
+        matchLabels:
+            cdk8s.io/metadata.addr: simple-example-deployment-c8904b4a
+    strategy:
+        rollingUpdate:
+            maxSurge: 25%
+            maxUnavailable: 25%
+        type: RollingUpdate
+    template:
+        metadata:
+            labels:
+                cdk8s.io/metadata.addr: simple-example-deployment-c8904b4a
+        spec:
+            automountServiceAccountToken: false
+            containers:
+                - image: some-image-name
+                  imagePullPolicy: Always
+                  name: main
+                  resources:
+                      limits:
+                          cpu: 1500m
+                          memory: 2048Mi
+                      requests:
+                          cpu: 1000m
+                          memory: 512Mi
+                  securityContext:
+                      allowPrivilegeEscalation: false
+                      privileged: false
+                      readOnlyRootFilesystem: true
+                      runAsNonRoot: true
+                - image: nginx:latest
+                  imagePullPolicy: Always
+                  name: main
+                  resources:
+                      limits:
+                          cpu: 1500m
+                          memory: 2048Mi
+                      requests:
+                          cpu: 1000m
+                          memory: 512Mi
+                  securityContext:
+                      allowPrivilegeEscalation: false
+                      privileged: false
+                      readOnlyRootFilesystem: true
+                      runAsNonRoot: true
+            dnsPolicy: ClusterFirst
+            hostNetwork: false
+            restartPolicy: Always
+            securityContext:
+                fsGroupChangePolicy: Always
+                runAsNonRoot: true
+            setHostnameAsFQDN: false
+            shareProcessNamespace: false
+            terminationGracePeriodSeconds: 30
 ---
 apiVersion: kbld.k14s.io/v1alpha1
 kind: Config
 metadata:
-  name: simple-example-kbld-c80df986
+    name: simple-example-kbld-c80df986
 destinations:
-  - image: some-image-name
-    newImage: ghcr.io/your-username/some-image-name
+    - image: some-image-name
+      newImage: ghcr.io/your-username/some-image-name
 sources:
-  - image: some-image-name
-    path: /path/to/build/context
+    - image: some-image-name
+      path: /path/to/build/context
 ```
 
 </details>

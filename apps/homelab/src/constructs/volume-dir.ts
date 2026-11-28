@@ -41,13 +41,19 @@ export class VolumeDir extends Construct {
 	constructor(scope: Construct, id: string, props: VolumeDirProps) {
 		super(scope, id);
 
-		const paths = globSync(props.glob ?? "**", { cwd: props.dir, dot: props.dot ?? false, followSymbolicLinks: false });
+		const paths = globSync(props.glob ?? "**", {
+			cwd: props.dir,
+			dot: props.dot ?? false,
+			followSymbolicLinks: false,
+		});
 		const files = paths.map((path) => ({
 			key: md5(path),
 			path,
 		}));
 
-		const data = Object.fromEntries(files.map(({ key, path }) => [key, readFileSync(join(props.dir, path), "utf-8")]));
+		const data = Object.fromEntries(
+			files.map(({ key, path }) => [key, readFileSync(join(props.dir, path), "utf-8")]),
+		);
 		this.hash = md5(JSON.stringify(data));
 
 		const cmName = props.includeHash ? `configmap-${this.hash.substring(0, 4)}` : "configmap";

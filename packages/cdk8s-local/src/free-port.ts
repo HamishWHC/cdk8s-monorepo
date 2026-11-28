@@ -22,5 +22,8 @@ function canBind(port: number, host: string): Promise<boolean> {
  */
 export async function isPortFree(port: number): Promise<boolean> {
 	// One host at a time: binding the wildcard and a loopback address at once could fail on the other's bind.
-	return HOSTS.reduce<Promise<boolean>>(async (free, host) => (await free) && canBind(port, host), Promise.resolve(true));
+	return HOSTS.reduce<Promise<boolean>>(
+		async (free, host) => (await free) && canBind(port, host),
+		Promise.resolve(true),
+	);
 }

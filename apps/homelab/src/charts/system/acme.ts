@@ -44,7 +44,10 @@ export class ACMEChart extends Chart {
 						},
 						solvers: Object.values(config.domains).map((d) => {
 							const solverScope = new Construct(this, `solver-${d.domain}`);
-							assert(d.credentials, `DNS credentials must be provided for domain ${d.domain} when ACME is enabled.`);
+							assert(
+								d.credentials,
+								`DNS credentials must be provided for domain ${d.domain} when ACME is enabled.`,
+							);
 							return {
 								dns01: makeSolver(solverScope, d.credentials),
 							};

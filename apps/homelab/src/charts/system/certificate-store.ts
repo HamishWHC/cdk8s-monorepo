@@ -99,7 +99,12 @@ export class CertificateStoreChart extends Chart {
 			names,
 			secret,
 			certificate,
-			secretRef: { name: secret.name, namespace: Chart.of(this).namespace, group: secret.apiGroup, kind: secret.kind },
+			secretRef: {
+				name: secret.name,
+				namespace: Chart.of(this).namespace,
+				group: secret.apiGroup,
+				kind: secret.kind,
+			},
 			namespaces: [],
 			referenceGrants: [],
 		};

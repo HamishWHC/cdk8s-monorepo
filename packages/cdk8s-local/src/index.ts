@@ -112,7 +112,8 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 
 			if (args.synth) {
 				logger.info(
-					"Synth complete, skipping build and deploy, find manifests in " + path.relative(process.cwd(), app.outdir),
+					"Synth complete, skipping build and deploy, find manifests in " +
+						path.relative(process.cwd(), app.outdir),
 				);
 				return undefined;
 			}
@@ -138,10 +139,10 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 				if (k3dConfigResolution.originalConfig?.configureCilium) {
 					const nodes = await getK3dNodes(clusterName);
 					// Magic to make Cilium work on MacOS (and hopefully Linux) Docker Desktop/OrbStack:
-						// - https://sandstorm.de/blog/posts/running-cilium-in-k3s-and-k3d-lightweight-kubernetes-on-mac-os-for-development
-						// - https://github.com/cilium/cilium/issues/10516
-						// - https://github.com/k3d-io/k3d/issues/363
-						// - https://docs.cilium.io/en/v1.14/installation/rancher-desktop/#rancher-desktop-install
+					// - https://sandstorm.de/blog/posts/running-cilium-in-k3s-and-k3d-lightweight-kubernetes-on-mac-os-for-development
+					// - https://github.com/cilium/cilium/issues/10516
+					// - https://github.com/k3d-io/k3d/issues/363
+					// - https://docs.cilium.io/en/v1.14/installation/rancher-desktop/#rancher-desktop-install
 					// - https://github.com/istio/istio/issues/54865
 					const script = [
 						"mount bpffs /sys/fs/bpf -t bpf",

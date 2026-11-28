@@ -3,9 +3,9 @@
 	"version": "0.4.0",
 	"description": "A CDK8s construct for kbld configurations.",
 	"keywords": [
+		"carvel",
 		"cdk8s",
 		"kbld",
-		"carvel",
 		"kubernetes"
 	],
 	"homepage": "https://github.com/HamishWHC/cdk8s-monorepo/tree/main/packages/cdk8s-kbld2#readme",

@@ -13,10 +13,10 @@
 - [ ] external-dns
 - [ ] envoy, not traefik
 - [ ] IDP
-  - Authentik?
-  - Keycloak?
-  - Ory?
-  - Zitadel?
+    - Authentik?
+    - Keycloak?
+    - Ory?
+    - Zitadel?
 - [ ] KubeVirt
 - [ ] Pterodactyl/Shulker/game shit
 - [ ] smokeping
@@ -32,4 +32,4 @@
 - [ ] Kuberhealthy in Rust
 - [ ] Secret Template Resource and UI
 - [ ] An SSO server with a k8s operator
-  - or an operator for zitadel/ory/whatever the fuck
+    - or an operator for zitadel/ory/whatever the fuck

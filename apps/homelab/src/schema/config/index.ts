@@ -16,7 +16,9 @@ export const Config = z.object({
 		main: DomainConfig,
 	}),
 	images: z.object({
-		destination: z.string().describe("Destination for built images, e.g. 'docker.io/username' or 'ghcr.io/username'"),
+		destination: z
+			.string()
+			.describe("Destination for built images, e.g. 'docker.io/username' or 'ghcr.io/username'"),
 		pull: z.boolean().default(false),
 		noCache: z.boolean().default(false),
 	}),
@@ -56,7 +58,10 @@ export const configJsonSchema = z.toJSONSchema(Config, {
 
 export async function exportConfigJsonSchema() {
 	await mkdir(path.join(APP_ROOT, ".schema"), { recursive: true });
-	await writeFile(path.join(APP_ROOT, ".schema", "config.schema.json"), JSON.stringify(configJsonSchema, undefined, 4));
+	await writeFile(
+		path.join(APP_ROOT, ".schema", "config.schema.json"),
+		JSON.stringify(configJsonSchema, undefined, 4),
+	);
 }
 
 const ConfigContext = createContext<Config>("Config");

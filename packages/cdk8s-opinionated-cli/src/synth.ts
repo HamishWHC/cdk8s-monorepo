@@ -56,7 +56,9 @@ export async function synthCommand<Arguments extends ArgTypes, Data, LocalArgume
 			app.synth();
 
 			if (args.noBuild) {
-				logger.info("Synth complete, skipping build, find manifests in " + path.relative(process.cwd(), app.outdir));
+				logger.info(
+					"Synth complete, skipping build, find manifests in " + path.relative(process.cwd(), app.outdir),
+				);
 				return undefined;
 			}
 

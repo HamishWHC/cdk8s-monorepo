@@ -15,6 +15,7 @@ I'm using this to develop a series of opinionated tools and libraries around CDK
 - [cdk8s-opinionated-cli](./packages/cdk8s-opinionated-cli) - A library for wrapping your CDK8s apps with an opinionated CLI for synthesis, image building, deploying. It also includes `cdk8s-local` for local development support.
 
 ### Internal Packages
+
 - [@hamishwhc/cdk8s-monorepo-utils](./packages/utils) - A collection of utilities used throughout this repository.
 - [@hamishwhc/cdk8s-monorepo-typescript-config](./packages/typescript-config) - Shared TypeScript configuration for all packages in this monorepo.
 - [@hamishwhc/cdk8s-monorepo-eslint-config](./packages/eslint-config) - Shared ESLint configuration for all packages in this monorepo.

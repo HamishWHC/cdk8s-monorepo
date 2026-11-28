@@ -23,7 +23,10 @@ export class EnvoyGatewayClass extends Construct {
 	constructor(scope: Construct, id: string, props: EnvoyGatewayClassProps) {
 		super(scope, id);
 
-		this.deploymentRef = this.serviceRef = { name: generateName(this, "default"), namespace: Chart.of(this).namespace };
+		this.deploymentRef = this.serviceRef = {
+			name: generateName(this, "default"),
+			namespace: Chart.of(this).namespace,
+		};
 		this.envoyProxyConfiguration = new EnvoyProxy(this, "envoy-proxy-configuration", {
 			spec: {
 				mergeGateways: true,

@@ -247,7 +247,9 @@ export async function resolveK3dConfig(name: string, config: K3dConfig | undefin
 					...(config?.disableTraefik ? ["--disable=traefik"] : []),
 					...(config?.disableServiceLB ? ["--disable=servicelb"] : []),
 				].map((arg) =>
-					typeof arg === "string" ? { arg, nodeFilters: ["all"] } : { arg: arg.arg, nodeFilters: arg.nodeFilters ?? ["all"] },
+					typeof arg === "string"
+						? { arg, nodeFilters: ["all"] }
+						: { arg: arg.arg, nodeFilters: arg.nodeFilters ?? ["all"] },
 				),
 			},
 		},

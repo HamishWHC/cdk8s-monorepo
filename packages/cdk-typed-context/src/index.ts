@@ -25,9 +25,14 @@ export function createContext<T>(key: string, options?: { errorOnMissing?: strin
 				}
 
 				// We replace the unique key with the user-provided key to improve error messages.
-				throw new MissingContextError(key, uniqueKey, options?.errorOnMissing ?? e.message.replaceAll(uniqueKey, key), {
-					cause: e,
-				});
+				throw new MissingContextError(
+					key,
+					uniqueKey,
+					options?.errorOnMissing ?? e.message.replaceAll(uniqueKey, key),
+					{
+						cause: e,
+					},
+				);
 			}
 		},
 		tryGet(scope: Construct): T | null {
