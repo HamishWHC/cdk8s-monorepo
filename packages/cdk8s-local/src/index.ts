@@ -30,6 +30,9 @@ export type {
 	K3sArg,
 	Port,
 } from "./k3d-config";
+export type { RegistryInfo } from "./get-registry";
+export { isPortFree } from "./free-port";
+export { getK3dNodes, type K3dNode } from "./get-k3d-nodes";
 export { CommonRequirements, Config, DefaultArgs, isWsl };
 
 export type Command<Arguments extends ArgTypes> = ArgParser<Output<DefaultArgs & Arguments>> &
@@ -87,10 +90,13 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 				registry = k3dConfigResolution.registry;
 			}
 
+			const kubeContext = `k3d-${clusterName}`;
 			const synthCtx = {
 				...ctx,
 				create,
 				registry,
+				clusterName,
+				kubeContext,
 			};
 			synthCtx.data = (await config.hooks?.preSynth?.(synthCtx)) ?? synthCtx.data;
 
@@ -136,12 +142,12 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 						// - https://github.com/k3d-io/k3d/issues/363
 						// - https://docs.cilium.io/en/v1.14/installation/rancher-desktop/#rancher-desktop-install
 						// - https://github.com/istio/istio/issues/54865
-						await $`docker exec -it ${name} mount bpffs /sys/fs/bpf -t bpf`;
-						await $`docker exec -it ${name} mount --make-shared /sys/fs/bpf`;
-						await $`docker exec -it ${name} mkdir -p /run/cilium/cgroupv2`;
-						await $`docker exec -it ${name} mount -t cgroup2 none /run/cilium/cgroupv2`;
-						await $`docker exec -it ${name} mount --make-shared /run/cilium/cgroupv2`;
-						await $`docker exec -it ${name} mount --make-rshared /var/run`;
+						await $`docker exec ${name} mount bpffs /sys/fs/bpf -t bpf`;
+						await $`docker exec ${name} mount --make-shared /sys/fs/bpf`;
+						await $`docker exec ${name} mkdir -p /run/cilium/cgroupv2`;
+						await $`docker exec ${name} mount -t cgroup2 none /run/cilium/cgroupv2`;
+						await $`docker exec ${name} mount --make-shared /run/cilium/cgroupv2`;
+						await $`docker exec ${name} mount --make-rshared /var/run`;
 					}
 				}
 			}
@@ -174,11 +180,12 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 
 			logger.info("Applying manifests to local cluster...");
 
-			// TODO: Set KUBECONFIG for kapp to use the k3d cluster config directly, rather than relying on k3d setting current-context.
-			const context = (await $`kubectl config current-context`.text()).trim();
-			if (context !== `k3d-${clusterName}`) {
-				logger.fatal(`Will not deploy local environment to context: ${context}`);
-				// throw new CliError("Current kubectl context does not match k3d cluster context.");
+			// The cluster's context is never switched to (see `resolveK3dConfig`), so target it explicitly.
+			const contextCheck = await $`kubectl config get-contexts ${kubeContext}`.throws(false).quiet();
+			if (contextCheck.exitCode !== 0) {
+				logger.fatal(
+					`kubectl context ${kubeContext} does not exist. Run \`k3d kubeconfig merge ${clusterName}\` or recreate the cluster.`,
+				);
 				return 1;
 			}
 
@@ -188,7 +195,7 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 			// };
 			// const filter = `--diff-filter=${JSON.stringify(filterJson)}`;
 			try {
-				const commonArguments = ["-y", "-a", clusterName];
+				const commonArguments = ["-y", "-a", clusterName, "--kubeconfig-context", kubeContext];
 				if (manifestSource.type === "directory") {
 					await $`kapp deploy ${commonArguments} -f ${manifestSource.path}`;
 				} else {

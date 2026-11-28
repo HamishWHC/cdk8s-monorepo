@@ -1,6 +1,7 @@
 import type { Awaitable } from "@hamishwhc/cdk8s-monorepo-utils/awaitable";
 import { YAML } from "bun";
-import type { RegistryInfo } from "../get-registry";
+import { isPortFree } from "../free-port";
+import { registryInfo, type RegistryInfo } from "../get-registry";
 import type { K3DSimpleConfigV1Alpha5, NodeFilters } from "./v1alpha5";
 
 function randomRegistryName() {
@@ -10,7 +11,13 @@ function randomRegistryName() {
 	return `registry-${randomHex}.k3d.hamishwhc.com`;
 }
 
-function randomRegistryPort() {
+async function randomRegistryPort() {
+	for (let attempt = 0; attempt < 20; attempt++) {
+		const port = 10000 + Math.floor(Math.random() * 50000);
+		if (await isPortFree(port)) {
+			return port;
+		}
+	}
 	return 10000 + Math.floor(Math.random() * 50000);
 }
 
@@ -194,10 +201,7 @@ export interface K3dConfigResolution {
 export async function resolveK3dConfig(name: string, config: K3dConfig | undefined): Promise<K3dConfigResolution> {
 	const registry =
 		config?.registryName !== null
-			? {
-					name: config?.registryName || randomRegistryName(),
-					port: randomRegistryPort(),
-				}
+			? registryInfo(config?.registryName || randomRegistryName(), await randomRegistryPort())
 			: null;
 
 	const autoConfig: K3DSimpleConfigV1Alpha5 = {
@@ -224,10 +228,19 @@ export async function resolveK3dConfig(name: string, config: K3dConfig | undefin
 						hostPort: `${registry.port}`,
 						// enforcePortMatch: true,
 					},
+					// Images are pushed to and referenced by `localhost:<port>` (see `RegistryInfo.pushAddress`),
+					// which inside a node would be the node itself, so point it at the registry container.
+					config: YAML.stringify({
+						mirrors: { [registry.pushAddress]: { endpoint: [`http://${registry.name}:5000`] } },
+					}),
 				}
 			: undefined,
 		env: config?.env?.map(({ name, value, nodeFilters }) => ({ envVar: `${name}=${value}`, nodeFilters })) ?? [],
 		options: {
+			// Add the cluster's context to the kubeconfig, but never switch to it: several clusters (e.g. one per git
+			// worktree) may exist at once, and switching would silently retarget whatever else uses the current context.
+			// Deploys pass the context explicitly instead.
+			kubeconfig: { updateDefaultKubeconfig: true, switchCurrentContext: false },
 			k3s: {
 				extraArgs: [
 					...(config?.configureCilium ? ["--flannel-backend=none", "--disable-network-policy"] : []),

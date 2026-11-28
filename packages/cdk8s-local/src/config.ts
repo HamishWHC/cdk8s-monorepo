@@ -3,6 +3,7 @@ import type { CommonContext, CommonStartupContext } from "@hamishwhc/cdk8s-monor
 import type { ArgTypes, Output } from "@hamishwhc/cdk8s-monorepo-utils/cmd-ts-types";
 import type { App } from "cdk8s";
 import type { DefaultArgs } from "./default-args";
+import type { RegistryInfo } from "./get-registry";
 import type { K3dConfig } from "./k3d-config";
 import type { RequiredProgram } from "./requirements";
 
@@ -17,10 +18,16 @@ export interface SynthContext<Args, Data> extends Context<Args, Data> {
 	/**
 	 * Information about the k3d local registry.
 	 */
-	registry: {
-		name: string;
-		port: number;
-	} | null;
+	registry: RegistryInfo | null;
+	/**
+	 * The resolved k3d cluster name.
+	 */
+	clusterName: string;
+	/**
+	 * The kubectl context of the k3d cluster (`k3d-<clusterName>`). It is added to the kubeconfig but never made the
+	 * current context, so anything targeting the cluster should pass it explicitly.
+	 */
+	kubeContext: string;
 }
 
 export interface Config<Arguments extends ArgTypes, Data, ParentArguments extends ArgTypes = {}> {
