@@ -1,6 +1,6 @@
 {
 	"name": "cdk8s-opinionated-cli",
-	"version": "0.4.2",
+	"version": "0.5.0",
 	"description": "An opinionated CLI for synthesising, building and deploying CDK8s apps.",
 	"keywords": [
 		"cdk8s",

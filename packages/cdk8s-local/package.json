@@ -1,6 +1,6 @@
 {
 	"name": "cdk8s-local",
-	"version": "0.4.1",
+	"version": "0.5.0",
 	"description": "Wraps a CDK8s app in a CLI that deploys it to a local k3d cluster.",
 	"keywords": [
 		"cdk8s",

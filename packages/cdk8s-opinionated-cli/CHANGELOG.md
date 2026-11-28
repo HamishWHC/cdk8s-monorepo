@@ -1,5 +1,18 @@
 # cdk8s-opinionated-cli
 
+## 0.5.0
+
+### Minor Changes
+
+- Runs on Node: kbld runs through execa instead of Bun's `$`, so Bun is no longer required. `cdk8s` and `constructs` are now peer dependencies, and cmd-ts is 0.15. The declarations now resolve with `moduleResolution: "NodeNext"`. `cdk8sOpinionatedCli` returns `Promise<unknown>`.
+
+### Patch Changes
+
+- Updated dependencies:
+  - @hamishwhc/cdk8s-monorepo-utils@0.3.0
+  - cdk8s-kbld2@0.5.0
+  - cdk8s-local@0.5.0
+
 ## 0.4.2
 
 ### Patch Changes
