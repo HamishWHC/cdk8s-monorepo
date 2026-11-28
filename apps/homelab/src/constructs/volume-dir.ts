@@ -1,8 +1,11 @@
-import { MD5 } from "bun";
-import { ConfigMap, Volume } from "cdk8s-plus-32";
+import { ConfigMap, Volume } from "cdk8s-plus-37";
 import { Construct } from "constructs";
-import { readFileSync } from "fs";
-import { join } from "path";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { globSync } from "tinyglobby";
+
+const md5 = (data: string) => createHash("md5").update(data).digest("hex");
 
 export interface VolumeDirProps {
 	/**
@@ -38,14 +41,20 @@ export class VolumeDir extends Construct {
 	constructor(scope: Construct, id: string, props: VolumeDirProps) {
 		super(scope, id);
 
-		const glob = new Bun.Glob(props.glob ?? "**");
-		const files = Array.from(glob.scanSync({ cwd: props.dir, dot: props.dot ?? false })).map((path) => ({
-			key: MD5.hash(path, "hex"),
+		const paths = globSync(props.glob ?? "**", {
+			cwd: props.dir,
+			dot: props.dot ?? false,
+			followSymbolicLinks: false,
+		});
+		const files = paths.map((path) => ({
+			key: md5(path),
 			path,
 		}));
 
-		const data = Object.fromEntries(files.map(({ key, path }) => [key, readFileSync(join(props.dir, path), "utf-8")]));
-		this.hash = MD5.hash(JSON.stringify(data), "hex");
+		const data = Object.fromEntries(
+			files.map(({ key, path }) => [key, readFileSync(join(props.dir, path), "utf-8")]),
+		);
+		this.hash = md5(JSON.stringify(data));
 
 		const cmName = props.includeHash ? `configmap-${this.hash.substring(0, 4)}` : "configmap";
 		this.configMap = new ConfigMap(this, cmName, {

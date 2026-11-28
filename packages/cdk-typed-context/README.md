@@ -5,8 +5,8 @@
 Whenever I use cdk8s, I use `getContext`/`setContext` to manage a lot of global configuration and other contexts. Unfortunately, these context values are by default all untyped, so this package adds a lightweight wrapper around `constructs`' `Node` context methods to provide strongly typed contexts.
 
 ```bash
-# or bun, yarn, pnpm, etc.
-npm i cdk-typed-context
+# or pnpm, yarn, bun, etc. constructs is a peer dependency.
+npm i cdk-typed-context constructs
 ```
 
 ```ts

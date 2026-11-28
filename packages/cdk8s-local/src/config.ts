@@ -66,7 +66,9 @@ export interface Config<Arguments extends ArgTypes, Data, ParentArguments extend
 	 *
 	 * @default "cdk8s-local"
 	 */
-	clusterName?: string | ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<string>);
+	clusterName?:
+		| string
+		| ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<string>);
 	/**
 	 * k3d configuration.
 	 */
@@ -98,6 +100,8 @@ export interface Config<Arguments extends ArgTypes, Data, ParentArguments extend
 		 *
 		 * You can return custom data that will be passed to subsequent hooks and the synth function.
 		 */
-		preSynth?: (ctx: SynthContext<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<Data | void>;
+		preSynth?: (
+			ctx: SynthContext<Output<Arguments & ParentArguments & DefaultArgs>, Data>,
+		) => Awaitable<Data | void>;
 	};
 }

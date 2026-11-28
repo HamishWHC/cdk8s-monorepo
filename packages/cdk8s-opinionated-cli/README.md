@@ -7,8 +7,8 @@ Whenever I use cdk8s, I find myself writing a simple CLI tool that runs a cdk8s 
 In addition, the CLI wrapper includes support for [`cdk8s-local`](../cdk8s-local/README.md) and [`cdk8s-kbld2`](../cdk8s-kbld2/README.md) out of the box, so you can easily run your cdk8s apps locally or run your manifests through `kbld` after synth automatically.
 
 ```sh
-# Note: only bun is currently supported as I use `bun` to run shell commands (`kbld`) internally.
-bun i cdk8s-opinionated-cli
+# or pnpm, yarn, bun, etc. cdk8s and constructs are peer dependencies.
+npm i cdk8s-opinionated-cli cdk8s constructs
 ```
 
 ```ts
@@ -23,7 +23,8 @@ await cdk8sOpinionatedCli({
 			type: optional(string),
 			long: "some-custom-arg",
 			short: "a",
-			description: "a custom argument you can use for whatever you want, i usually use one to select a config file.",
+			description:
+				"a custom argument you can use for whatever you want, i usually use one to select a config file.",
 		}),
 	},
 	async synth({ args: { someCustomArg } }) {
@@ -42,13 +43,13 @@ await cdk8sOpinionatedCli({
 You can then synthesise your cdk8s app like so:
 
 ```
-bun cli.ts synth --some-custom-arg value
+node cli.ts synth --some-custom-arg value
 ```
 
 Or deploy it locally, with:
 
 ```
-bun cli.ts local --some-custom-arg value
+node cli.ts local --some-custom-arg value
 ```
 
 ## cdk8s-kbld2 Integration

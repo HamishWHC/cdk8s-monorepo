@@ -1,7 +1,6 @@
 import type { Type } from "cmd-ts";
-import { existsSync } from "fs";
-import {} from "fs/promises";
-import path from "path";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { type Config, readConfig } from "../schema/config";
 import { APP_ROOT } from "./paths";
 
@@ -14,12 +13,7 @@ export const ConfigArg: Type<string, ConfigArg> = {
 			path.join(APP_ROOT, fn),
 		);
 
-		const filename = files
-			.map((filename) => ({
-				filename,
-				exists: existsSync(filename),
-			}))
-			.find(({ exists }) => exists)?.filename;
+		const filename = files.find((file) => existsSync(file));
 		if (filename === undefined) {
 			throw new Error(`Could not find configuration file for environment "${name}".`);
 		}
@@ -29,13 +23,15 @@ export const ConfigArg: Type<string, ConfigArg> = {
 };
 
 export const findFirstConfig = async (): Promise<ConfigArg> => {
-	for (const env of COMMON_ENVIRONMENT_NAMES) {
-		try {
-			return await ConfigArg.from(env);
-		} catch (e) {
-			if (!(e instanceof Error && e.message.startsWith("Could not find configuration file for environment"))) {
-				throw e;
-			}
+	// In order: the first environment with a config wins, and an invalid config before it is an error.
+	const results = await Promise.allSettled(COMMON_ENVIRONMENT_NAMES.map((env) => ConfigArg.from(env)));
+	for (const result of results) {
+		if (result.status === "fulfilled") {
+			return result.value;
+		}
+		const e = result.reason;
+		if (!(e instanceof Error && e.message.startsWith("Could not find configuration file for environment"))) {
+			throw e;
 		}
 	}
 	throw new Error(`No available configs from common environment names (${COMMON_ENVIRONMENT_NAMES.join(", ")}).`);

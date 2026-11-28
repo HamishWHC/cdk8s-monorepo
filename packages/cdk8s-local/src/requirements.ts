@@ -1,5 +1,5 @@
 import { logger } from "@hamishwhc/cdk8s-monorepo-utils/logger";
-import { $ } from "bun";
+import { $ } from "execa";
 
 export const CommonRequirements = {
 	HELM: { name: "helm", url: "https://helm.sh/docs/intro/install/" },
@@ -22,7 +22,7 @@ export const DEFAULT_REQUIREMENTS = [
 	{ name: "kapp", url: "https://carvel.dev/kapp/" },
 ];
 
-const isInstalled = async (name: string) => (await $`which ${name}`.throws(false).quiet()).exitCode === 0;
+const isInstalled = async (name: string) => (await $({ reject: false })`which ${name}`).exitCode === 0;
 
 export interface RequiredProgram {
 	name: string;
@@ -30,15 +30,13 @@ export interface RequiredProgram {
 }
 
 export const checkRequirements = async (requirements: RequiredProgram[]) => {
-	let hasPrereqs = true;
-	for (const { name, url } of requirements) {
-		if (!(await isInstalled(name))) {
-			logger.error(`Missing ${name}. You can install it from ${url}.`);
-			hasPrereqs = false;
-		}
+	const installed = await Promise.all(requirements.map(({ name }) => isInstalled(name)));
+	const missing = requirements.filter((_, i) => !installed[i]);
+	for (const { name, url } of missing) {
+		logger.error(`Missing ${name}. You can install it from ${url}.`);
 	}
 
-	if (!hasPrereqs) {
+	if (missing.length > 0) {
 		logger.error("Please install the missing programs and try again.");
 		throw new Error("Missing required programs");
 	}

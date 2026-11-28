@@ -26,14 +26,17 @@ export async function cdk8sOpinionatedCliCommands<
 >(
 	config: Config<Arguments, Data, LocalArguments, EnabledCommands>,
 ): Promise<Commands<Arguments, LocalArguments, EnabledCommands>> {
+	// oxlint-disable-next-line typescript/consistent-type-assertions -- TS can't narrow `EnabledCommands` from the `enabled` checks
 	return {
 		...(config.subcommands.local?.enabled === true
 			? {
+					// oxlint-disable-next-line typescript/consistent-type-assertions -- TS can't narrow `EnabledCommands` from the `enabled` checks
 					local: await localCommand(config as Config<Arguments, Data, LocalArguments, { local: true }>),
 				}
 			: {}),
 		...(config.subcommands.synth?.enabled !== false
 			? {
+					// oxlint-disable-next-line typescript/consistent-type-assertions -- TS can't narrow `EnabledCommands` from the `enabled` checks
 					synth: await synthCommand(config as Config<Arguments, Data, LocalArguments, { synth: true }>),
 				}
 			: {}),
@@ -45,7 +48,7 @@ export async function cdk8sOpinionatedCli<
 	Data,
 	LocalArguments extends ArgTypes,
 	EnabledCommands extends { local: boolean; synth: boolean },
->(config: Config<Arguments, Data, LocalArguments, EnabledCommands>) {
+>(config: Config<Arguments, Data, LocalArguments, EnabledCommands>): Promise<unknown> {
 	const cmd = subcommands({
 		name: config.command?.name ?? "cdk8s-opinionated-cli",
 		description: config.command?.description ?? "CLI for running CDK8s apps with opinionated defaults.",

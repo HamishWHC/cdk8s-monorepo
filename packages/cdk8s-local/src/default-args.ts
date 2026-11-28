@@ -1,6 +1,7 @@
+import type { BooleanFlag } from "@hamishwhc/cdk8s-monorepo-utils/cmd-ts-types";
 import { boolean, flag } from "cmd-ts";
 
-export const defaultArgs = {
+export const defaultArgs: { recreate: BooleanFlag; synth: BooleanFlag; build: BooleanFlag } = {
 	recreate: flag({
 		type: boolean,
 		short: "r",

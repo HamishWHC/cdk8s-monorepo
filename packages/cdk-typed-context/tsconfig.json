@@ -1,4 +1,5 @@
 {
-	"extends": "@hamishwhc/cdk8s-monorepo-typescript-config/tsconfig.base.json",
-	"include": ["src", "tsdown.config.ts"]
+	"$schema": "https://json.schemastore.org/tsconfig",
+	"extends": "../../tsconfig.base.json",
+	"include": ["src/**/*.ts", "tsdown.config.ts"]
 }

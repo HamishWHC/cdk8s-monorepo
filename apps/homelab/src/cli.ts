@@ -11,7 +11,7 @@ import { APP_ROOT } from "./utils/paths";
 
 await cdk8sOpinionatedCli({
 	command: {
-		name: "bun cli",
+		name: "pnpm cli",
 		description: "CLI for generating and locally testing the Homelab cluster.",
 	},
 	args: {

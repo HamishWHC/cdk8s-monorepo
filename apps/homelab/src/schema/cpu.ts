@@ -1,4 +1,4 @@
-import { Cpu } from "cdk8s-plus-32";
+import { Cpu } from "cdk8s-plus-37";
 import { z } from "zod";
 
 const cpuRegex = /^([0-9]+) ?(m?)$/;

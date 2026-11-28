@@ -4,8 +4,6 @@ import type { Destination, Override, SearchRule, Source } from "./types";
 
 export * from "./types";
 
-/* eslint @typescript-eslint/no-explicit-any: off */
-
 /**
  * Configuration for kbld. See https://carvel.dev/kbld/docs/latest/config/
  */
@@ -46,7 +44,7 @@ export class KbldConfig extends ApiObject {
 		kind: "Config",
 	};
 
-	public static manifest(props: KbldConfigProps = {}): any {
+	public static manifest(props: KbldConfigProps = {}): GroupVersionKind & KbldConfigProps {
 		return {
 			...KbldConfig.GVK,
 			...props,
@@ -60,8 +58,8 @@ export class KbldConfig extends ApiObject {
 		});
 	}
 
-	public override toJson(): any {
-		const resolved = super.toJson();
+	public override toJson(): Record<string, unknown> {
+		const resolved: object = super.toJson();
 
 		return {
 			...KbldConfig.GVK,
@@ -70,18 +68,18 @@ export class KbldConfig extends ApiObject {
 	}
 }
 
-const omitUndefined = (value: any): any => {
+function omitUndefined(value: object): Record<string, unknown>;
+function omitUndefined(value: unknown): unknown;
+function omitUndefined(value: unknown): unknown {
 	if (value === null || typeof value !== "object") {
 		return value;
 	} else if (Array.isArray(value)) {
 		return value.filter((v) => v !== undefined).map((el) => omitUndefined(el));
 	} else {
-		return Object.entries(value).reduce((acc, [k, v]) => {
-			if (v === undefined) {
-				return acc;
-			} else {
-				return { ...acc, [k]: omitUndefined(v) };
-			}
-		}, {});
+		return Object.fromEntries(
+			Object.entries(value)
+				.filter(([, v]) => v !== undefined)
+				.map(([k, v]) => [k, omitUndefined(v)]),
+		);
 	}
-};
+}

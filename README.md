@@ -3,9 +3,7 @@
 This repository is my monorepo for my projects (currently just my homelab) using [CDK8s](https://cdk8s.io/).
 I'm using this to develop a series of opinionated tools and libraries around CDK8s that I continually find myself re-creating for each project.
 
-> I currently exclusively use Bun for these projects as it allows the use of TypeScript without the headaches I get from Node.js, tsx, etc, especially when I want to be able to use workspace dependencies without needing to run build steps before changes are reflected in dependents.
-> This works well for CDK8s projects as they typically only run locally or in CI/CD/GitOps environments, so we can (typically) use whatever runtime we like.
-> Feel free to submit PRs if you need support for other JS engines/runtimes, but my focus is on Bun.
+The packages run on Node 22 or later. They're plain ESM, so other runtimes that can run Node packages should work too.
 
 ## Packages
 
@@ -15,10 +13,26 @@ I'm using this to develop a series of opinionated tools and libraries around CDK
 - [cdk8s-opinionated-cli](./packages/cdk8s-opinionated-cli) - A library for wrapping your CDK8s apps with an opinionated CLI for synthesis, image building, deploying. It also includes `cdk8s-local` for local development support.
 
 ### Internal Packages
+
 - [@hamishwhc/cdk8s-monorepo-utils](./packages/utils) - A collection of utilities used throughout this repository.
-- [@hamishwhc/cdk8s-monorepo-typescript-config](./packages/typescript-config) - Shared TypeScript configuration for all packages in this monorepo.
-- [@hamishwhc/cdk8s-monorepo-eslint-config](./packages/eslint-config) - Shared ESLint configuration for all packages in this monorepo.
+
+## Development
+
+pnpm 12 (`devEngines` fetches it) and Node 24. `pnpm install`, then:
+
+- `pnpm check`: typecheck, lint (oxlint) and format check (oxfmt). lefthook runs them on commit.
+- `pnpm build`: builds the packages with tsdown.
+- `scripts/smoke/run.sh`: installs the packed packages into a fresh npm project, then typechecks and runs a consumer.
+- `pnpm --filter homelab cli synth --env prod --no-build`: synthesises the homelab app from the packages' source.
+
+Workspace packages resolve to each other's source through the `@hamishwhc/cdk8s-source` export condition (set in `tsconfig.base.json`, and passed to tsx by homelab), so nothing needs building first.
 
 ## Versioning and Publishing
 
-This repository uses [Changesets](https://github.com/changesets/changesets) for versioning but _not_ publishing packages. Packages are published using `bun publish` so that it can correctly resolve workspace and catalog dependencies. This is pending https://github.com/changesets/changesets/pull/1789 after which I may switch to using Changesets for publishing as well.
+Releases use pnpm's built-in versioning: record a change intent with each user-visible change, one per package, summarised for that package's users:
+
+```sh
+pnpm change cdk8s-local --bump minor --summary "Add \`--foo\`."
+```
+
+Every push to `main` publishes a nightly under the `nightly` dist-tag, and running the Release workflow on `main` publishes a release. Both use npm trusted publishing, so there are no tokens. See [docs/development/releasing.md](./docs/development/releasing.md).

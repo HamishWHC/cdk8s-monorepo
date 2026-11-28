@@ -1,0 +1,32 @@
+linkWorkspacePackages: true
+packages:
+  - "apps/*"
+  - "packages/*"
+catalog:
+  "@types/node": ^24.19.4
+  arktype: ^2.2.10
+  cdk8s: ^2.70.129
+  cdk8s-cli: ^2.207.89
+  cdk8s-plus-37: ^2.0.16
+  cmd-ts: ^0.15.0
+  constructs: ^10.8.1
+  execa: ^10.2.1
+  is-wsl: ^3.1.1
+  json-schema-to-typescript: ^16.0.0
+  lefthook: ^2.2.4
+  oxfmt: ^0.80.0
+  oxlint: ^1.95.0
+  tsdown: ^0.23.7
+  tinyglobby: ^0.2.17
+  tslog: ^5.5.0
+  tsx: ^4.23.15
+  turbo: ^2.11.13
+  typescript: ^7.0.2
+  yaml: ^2.9.1
+  zod: ^4.6.7
+allowBuilds:
+  esbuild: true
+  lefthook: true
+versioning:
+  changelog:
+    storage: repository

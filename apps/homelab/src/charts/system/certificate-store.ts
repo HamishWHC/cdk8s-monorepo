@@ -1,6 +1,6 @@
 import { createContext } from "cdk-typed-context";
 import { Chart } from "cdk8s";
-import { Secret, type ISecret } from "cdk8s-plus-32";
+import { Secret, type ISecret } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
 import { Certificate } from "../../imports/cert-manager.io";
 import { ReferenceGrant, type GatewaySpecListenersTlsCertificateRefs } from "../../imports/gateway.networking.k8s.io";
@@ -99,7 +99,12 @@ export class CertificateStoreChart extends Chart {
 			names,
 			secret,
 			certificate,
-			secretRef: { name: secret.name, namespace: Chart.of(this).namespace, group: secret.apiGroup, kind: secret.kind },
+			secretRef: {
+				name: secret.name,
+				namespace: Chart.of(this).namespace,
+				group: secret.apiGroup,
+				kind: secret.kind,
+			},
 			namespaces: [],
 			referenceGrants: [],
 		};

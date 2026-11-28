@@ -90,17 +90,11 @@ export class HTTPGateway extends Construct {
 		];
 		this.refs = {
 			gateways: gatewayRefs,
-			http: gatewayRefs.flatMap((gatewayRef) =>
-				httpListeners.map((listener) => ({
-					...gatewayRef,
-					sectionName: listener.name,
-				})),
+			http: gatewayRefs.flatMap(({ name, kind, group }) =>
+				httpListeners.map((listener) => ({ name, kind, group, sectionName: listener.name })),
 			),
-			https: gatewayRefs.flatMap((gatewayRef) =>
-				httpsListeners.map((listener) => ({
-					...gatewayRef,
-					sectionName: listener.name,
-				})),
+			https: gatewayRefs.flatMap(({ name, kind, group }) =>
+				httpsListeners.map((listener) => ({ name, kind, group, sectionName: listener.name })),
 			),
 		};
 

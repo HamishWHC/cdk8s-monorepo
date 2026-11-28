@@ -1,12 +1,11 @@
-import { publishSourceCustomExports } from "@hamishwhc/cdk8s-monorepo-utils/publish-source-custom-export";
 import { defineConfig } from "tsdown";
 
 export default defineConfig({
-	entry: "src/index.ts",
-	unbundle: true,
-	sourcemap: true,
-	dts: true,
-	exports: {
-		customExports: publishSourceCustomExports,
+	entry: ["src/index.ts"],
+	// Declaration maps (and `src` in `files`) take go-to-definition in consumers
+	// to the source. tsgo also needs `declarationMap` in tsconfig.base.json.
+	dts: { generator: "tsgo", sourcemap: true },
+	deps: {
+		neverBundle: true,
 	},
 });

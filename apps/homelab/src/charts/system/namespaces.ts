@@ -1,6 +1,6 @@
 import { createContext } from "cdk-typed-context";
 import { Chart, type ApiObjectMetadata, type ChartProps } from "cdk8s";
-import { Namespace } from "cdk8s-plus-32";
+import { Namespace } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
 
 export interface NamespacesChartContextOptions {
@@ -53,7 +53,7 @@ export class NamespacesChart extends Chart {
 			let chart: Chart | null;
 			try {
 				chart = Chart.of(scope);
-			} catch (e) {
+			} catch {
 				chart = null;
 			}
 

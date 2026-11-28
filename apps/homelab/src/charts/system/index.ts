@@ -48,7 +48,11 @@ export class SystemChartsConstruct extends Construct {
 			namespace: "cert-manager",
 		});
 		this.pki = new PKIChart(this, "pki", { ...props.defaultChartProps, namespace: "cert-manager" });
-		this.acme = new ACMEChart(this, "acme", { ...props.defaultChartProps, namespace: "cert-manager", pki: this.pki });
+		this.acme = new ACMEChart(this, "acme", {
+			...props.defaultChartProps,
+			namespace: "cert-manager",
+			pki: this.pki,
+		});
 		this.certificateStore = new CertificateStoreChart(this, "certificate-store", {
 			...props.defaultChartProps,
 			namespace: "cert-manager",

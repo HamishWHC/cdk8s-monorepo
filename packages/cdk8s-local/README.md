@@ -7,8 +7,8 @@ Whenever I use cdk8s, I find myself writing a simple CLI tool that synthesises m
 In addition, the CLI wrapper includes support for [`cdk8s-kbld2`](../cdk8s-kbld2/README.md) out of the box, so you can easily run your manifests through `kbld` after synth automatically.
 
 ```sh
-# Note: only bun is currently supported as I use `bun` to run shell commands (`kbld`, `kapp`, `k3d`, etc) internally.
-bun i cdk8s-local
+# or pnpm, yarn, bun, etc. cdk8s and constructs are peer dependencies.
+npm i cdk8s-local cdk8s constructs
 ```
 
 ```ts
@@ -23,7 +23,8 @@ await cdk8sLocal({
 			type: optional(string),
 			long: "some-custom-arg",
 			short: "a",
-			description: "a custom argument you can use for whatever you want, i usually use one to select a config file.",
+			description:
+				"a custom argument you can use for whatever you want, i usually use one to select a config file.",
 		}),
 	},
 	async synth({ args: { someCustomArg }, registry }) {
@@ -60,7 +61,7 @@ await cdk8sLocal({
 You can then deploy your app locally with:
 
 ```
-bun local.ts --some-custom-arg value
+node local.ts --some-custom-arg value
 ```
 
 > The wrapper depends on some CLI tools being available on your PATH, primarily `k3d`, `kapp`, `kbld` (even if you don't use `cdk8s-kbld2` or the image build step, sorry), `kubectl` and `docker`. The wrapper will check for these and throw an error if they are not found.

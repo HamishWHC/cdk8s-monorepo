@@ -30,10 +30,10 @@ export async function getRegistry(clusterName: string): Promise<RegistryInfo | n
 		return null;
 	}
 
-	const registryBindings = registryNode.portMappings["5000/tcp"];
-	if (!registryBindings || registryBindings.length === 0) {
+	const [binding] = registryNode.portMappings["5000/tcp"] ?? [];
+	if (!binding) {
 		return null;
 	}
 
-	return registryInfo(registryNode.name, parseInt(registryBindings[0]!.HostPort));
+	return registryInfo(registryNode.name, parseInt(binding.HostPort));
 }

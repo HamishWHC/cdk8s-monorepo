@@ -1,31 +1,58 @@
 {
 	"name": "cdk8s-kbld2",
 	"version": "0.4.0",
+	"description": "A CDK8s construct for kbld configurations.",
+	"keywords": [
+		"carvel",
+		"cdk8s",
+		"kbld",
+		"kubernetes"
+	],
+	"homepage": "https://github.com/HamishWHC/cdk8s-monorepo/tree/main/packages/cdk8s-kbld2#readme",
+	"bugs": {
+		"url": "https://github.com/HamishWHC/cdk8s-monorepo/issues"
+	},
+	"license": "MIT",
+	"author": "HamishWHC",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/HamishWHC/cdk8s-monorepo.git",
+		"directory": "packages/cdk8s-kbld2"
+	},
+	"files": [
+		"dist",
+		"src"
+	],
 	"type": "module",
-	"private": false,
-	"scripts": {
-		"lint": "eslint . --max-warnings 0",
-		"typecheck": "tsc --noEmit",
-		"dist": "bun --bun tsdown",
-		"publish-pkg": "bun publish --tolerate-republish"
-	},
-	"dependencies": {
-		"@hamishwhc/cdk8s-monorepo-typescript-config": "workspace:*",
-		"constructs": "catalog:",
-		"cdk8s": "catalog:"
-	},
-	"devDependencies": {
-		"cdk8s-plus-32": "catalog:",
-		"typescript": "catalog:",
-		"@hamishwhc/cdk8s-monorepo-utils": "workspace:*",
-		"@hamishwhc/cdk8s-monorepo-eslint-config": "workspace:*",
-		"tsdown": "catalog:"
-	},
+	"sideEffects": false,
 	"exports": {
 		".": {
-			"bun": "./src/index.ts",
+			"@hamishwhc/cdk8s-source": "./src/index.ts",
+			"types": "./dist/index.d.mts",
 			"default": "./dist/index.mjs"
 		},
 		"./package.json": "./package.json"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "tsdown",
+		"typecheck": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"cdk8s": "catalog:",
+		"cdk8s-plus-37": "catalog:",
+		"constructs": "catalog:",
+		"tsdown": "catalog:",
+		"typescript": "catalog:"
+	},
+	"peerDependencies": {
+		"cdk8s": "^2.70.129",
+		"constructs": "^10.8.1"
+	},
+	"engines": {
+		"node": ">=22"
 	}
 }

@@ -1,4 +1,9 @@
 {
-	"extends": "@hamishwhc/cdk8s-monorepo-typescript-config/tsconfig.base.json",
-	"include": ["src"]
+	"$schema": "https://json.schemastore.org/tsconfig",
+	"extends": "../../tsconfig.base.json",
+	"include": ["src/**/*.ts"],
+	"compilerOptions": {
+		// `cdk8s import` generates value imports of types (in `src/imports`).
+		"verbatimModuleSyntax": false
+	}
 }

@@ -1,4 +1,4 @@
-import { Secret } from "cdk8s-plus-32";
+import { Secret } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
 import type { ClusterIssuerSpecAcmeSolversDns01 } from "../imports/cert-manager.io";
 import type { DNSCredentials } from "../schema/config/dns";
@@ -36,15 +36,20 @@ const DNS_PROVIDERS = {
 	};
 };
 
-export const makeSolver = (scope: Construct, credentials: DNSCredentials) => {
-	// The never cast here is annoying, but correlated union types are not handled well by TS.
-	return DNS_PROVIDERS[credentials.provider].solver(scope, credentials as never);
+// A switch narrows `credentials` per provider, which indexing `DNS_PROVIDERS` by the provider can't (correlated unions).
+const providerFor = (credentials: DNSCredentials) => {
+	switch (credentials.provider) {
+		case "cloudflare":
+			return {
+				solver: (scope: Construct) => DNS_PROVIDERS.cloudflare.solver(scope, credentials),
+				externalDNS: (scope: Construct) => DNS_PROVIDERS.cloudflare.externalDNS(scope, credentials),
+			};
+	}
 };
 
-export const makeExternalDNS = (scope: Construct, credentials: DNSCredentials) => {
-	// The never cast here is annoying, but correlated union types are not handled well by TS.
-	return {
-		...DNS_PROVIDERS[credentials.provider].externalDNS(scope, credentials as never),
-		provider: credentials.provider,
-	};
-};
+export const makeSolver = (scope: Construct, credentials: DNSCredentials) => providerFor(credentials).solver(scope);
+
+export const makeExternalDNS = (scope: Construct, credentials: DNSCredentials) => ({
+	...providerFor(credentials).externalDNS(scope),
+	provider: credentials.provider,
+});

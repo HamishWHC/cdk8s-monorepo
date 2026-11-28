@@ -1,0 +1,24 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"printWidth": 120,
+	"tabWidth": 4,
+	"useTabs": true,
+	"semi": true,
+	"singleQuote": false,
+	"trailingComma": "all",
+	"insertFinalNewline": true,
+	"overrides": [
+		{
+			"files": ["**/*.yaml", "**/*.yml"],
+			"options": {
+				"tabWidth": 2,
+				"useTabs": false
+			}
+		}
+	],
+	"ignorePatterns": [
+		"**/CHANGELOG.md",
+		"apps/homelab/src/imports/**",
+		"packages/cdk8s-local/src/k3d-config/v1alpha5.ts"
+	]
+}
