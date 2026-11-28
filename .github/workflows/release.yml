@@ -115,8 +115,8 @@ jobs:
         env:
           TAG: ${{ inputs.nightly && 'nightly' || 'latest' }}
         run: |
-          for name in $(ls "$RUNNER_TEMP/packed" | sort -n); do
-            tarball="$RUNNER_TEMP/packed/$name"
+          # `sort -V` orders the numbered names (1-…, 2-…, 10-…) numerically.
+          for tarball in $(find "$RUNNER_TEMP/packed" -name '*.tgz' | sort -V); do
             spec=$(tar -xOzf "$tarball" package/package.json | jq -r '"\(.name)@\(.version)"')
             if npm view "$spec" version >/dev/null 2>&1; then
               echo "::notice::$spec is already on npm."
