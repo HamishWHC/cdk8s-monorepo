@@ -1,16 +1,16 @@
-import type { ArgTypes, Output } from "@hamishwhc/cdk8s-monorepo-utils/cmd-ts-types";
+import type { ArgTypes, BooleanFlag, Output } from "@hamishwhc/cdk8s-monorepo-utils/cmd-ts-types";
 import { logger } from "@hamishwhc/cdk8s-monorepo-utils/logger";
 import { KbldConfig } from "cdk8s-kbld2";
 import { boolean, command, flag, type Runner } from "cmd-ts";
-import type { ArgParser } from "cmd-ts/dist/cjs/argparser";
-import type { Aliased, Descriptive, Named, PrintHelp, ProvidesHelp, Versioned } from "cmd-ts/dist/cjs/helpdoc";
+import type { ArgParser } from "cmd-ts/dist/cjs/argparser.js";
+import type { Aliased, Descriptive, Named, PrintHelp, ProvidesHelp, Versioned } from "cmd-ts/dist/cjs/helpdoc.js";
 import { ConstructOrder } from "constructs";
 import { $, ExecaError } from "execa";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import type { Config } from "./config";
 
-export const defaultArgs = {
+export const defaultArgs: { noBuild: BooleanFlag } = {
 	noBuild: flag({
 		type: boolean,
 		long: "no-build",

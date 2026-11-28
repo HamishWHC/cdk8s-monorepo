@@ -48,7 +48,7 @@ export async function cdk8sOpinionatedCli<
 	Data,
 	LocalArguments extends ArgTypes,
 	EnabledCommands extends { local: boolean; synth: boolean },
->(config: Config<Arguments, Data, LocalArguments, EnabledCommands>) {
+>(config: Config<Arguments, Data, LocalArguments, EnabledCommands>): Promise<unknown> {
 	const cmd = subcommands({
 		name: config.command?.name ?? "cdk8s-opinionated-cli",
 		description: config.command?.description ?? "CLI for running CDK8s apps with opinionated defaults.",
