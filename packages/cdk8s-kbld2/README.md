@@ -9,8 +9,8 @@ There's a tool that does all this already (plus resolving and locking to digests
 `kbld` allows you to, with a single configuration file, find, build, push and resolve all the image references in your manifests. But that would require me to write a config file: ridiculous! So here's a cdk8s construct for `kbld` configurations that I can produce alongside all my other manifests.
 
 ```bash
-# or bun, yarn, pnpm, etc.
-npm i cdk8s-kbld2
+# or pnpm, yarn, bun, etc. cdk8s and constructs are peer dependencies.
+npm i cdk8s-kbld2 cdk8s constructs
 ```
 
 ```ts
