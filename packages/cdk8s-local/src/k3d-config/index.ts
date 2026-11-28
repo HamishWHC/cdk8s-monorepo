@@ -230,9 +230,12 @@ export async function resolveK3dConfig(name: string, config: K3dConfig | undefin
 					},
 					// Images are pushed to and referenced by `localhost:<port>` (see `RegistryInfo.pushAddress`),
 					// which inside a node would be the node itself, so point it at the registry container.
-					config: YAML.stringify({
-						mirrors: { [registry.pushAddress]: { endpoint: [`http://${registry.name}:5000`] } },
-					}),
+					// k3d treats a single-line value as a file path, so this must be block-style (multi-line) YAML.
+					config: YAML.stringify(
+						{ mirrors: { [registry.pushAddress]: { endpoint: [`http://${registry.name}:5000`] } } },
+						null,
+						2,
+					),
 				}
 			: undefined,
 		env: config?.env?.map(({ name, value, nodeFilters }) => ({ envVar: `${name}=${value}`, nodeFilters })) ?? [],
