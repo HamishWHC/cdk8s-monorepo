@@ -1,5 +1,0 @@
-cluster:
-  allowSchedulingOnControlPlanes: true
-machine:
-  install:
-    wipe: true

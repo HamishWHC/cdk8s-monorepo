@@ -6,6 +6,7 @@ import type { DefaultArgs } from "./default-args";
 import type { RegistryInfo } from "./get-registry";
 import type { K3dConfig } from "./k3d-config";
 import type { RequiredProgram } from "./requirements";
+import type { TalosConfig } from "./talos";
 
 export interface StartupContext<Args> extends CommonStartupContext<Args, "local"> {}
 export interface Context<Args, Data> extends CommonContext<Args, Data, "local"> {}
@@ -16,18 +17,27 @@ export interface SynthContext<Args, Data> extends Context<Args, Data> {
 	 */
 	create: boolean;
 	/**
-	 * Information about the k3d local registry.
+	 * Which kind of local cluster this is: k3d, or Talos in Docker (when `talos` is configured).
+	 */
+	provider: "k3d" | "talos";
+	/**
+	 * Information about the local registry.
 	 */
 	registry: RegistryInfo | null;
 	/**
-	 * The resolved k3d cluster name.
+	 * The resolved cluster name.
 	 */
 	clusterName: string;
 	/**
-	 * The kubectl context of the k3d cluster (`k3d-<clusterName>`). It is added to the kubeconfig but never made the
-	 * current context, so anything targeting the cluster should pass it explicitly.
+	 * The kubectl context of the cluster: `k3d-<clusterName>` for k3d, `admin@<clusterName>` for Talos. It is never
+	 * made the current context, so anything targeting the cluster should pass it explicitly.
 	 */
 	kubeContext: string;
+	/**
+	 * The kubeconfig file holding `kubeContext`, or `null` for the default kubeconfig. k3d adds its context to the
+	 * default kubeconfig; Talos clusters get their own file.
+	 */
+	kubeconfig: string | null;
 }
 
 export interface Config<Arguments extends ArgTypes, Data, ParentArguments extends ArgTypes = {}> {
@@ -70,9 +80,17 @@ export interface Config<Arguments extends ArgTypes, Data, ParentArguments extend
 		| string
 		| ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<string>);
 	/**
-	 * k3d configuration.
+	 * k3d configuration. Ignored when `talos` is set.
 	 */
 	k3d?: K3dConfig | ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<K3dConfig>);
+
+	/**
+	 * Run the local cluster as Talos Linux in Docker (`talosctl cluster create docker`) instead of k3d, e.g. to mirror
+	 * a real Talos cluster. Requires `talosctl` instead of `k3d`.
+	 */
+	talos?:
+		| TalosConfig
+		| ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<TalosConfig>);
 
 	/**
 	 * Programs used under the hood by your CDK8s app which must be installed for the CLI to work.
