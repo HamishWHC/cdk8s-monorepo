@@ -1,3 +1,17 @@
 # Homelab
 
-This is a CDK8s app for my homelab infrastructure. It is very WIP and is used as a testbed for the various CDK8s packages in this repo.
+The cdk8s app for my homelab: three Dell R730s running Talos Linux. It's also the testbed for the cdk8s packages in this repo.
+
+`just` lists the tasks (`justfile`). The common ones:
+
+```sh
+just local          # Talos in Docker, with the real cluster's versions and patches; synth, build and deploy to it
+just synth          # manifests for the real cluster, into dist/
+just talos-diff rigil
+```
+
+- [docs/talos.md](docs/talos.md): the Talos config, installing and upgrading nodes, the disk layout, and the local cluster.
+- [docs/secrets.md](docs/secrets.md): where secrets live.
+- Plans for what's next are in the repo's [plans/](../../plans/README.md).
+
+Tools: the repo's `flake.nix` dev shell (`nix develop`) has them all, with `talosctl` pinned to the version in `talos/cluster.yaml`. Docker comes separately.

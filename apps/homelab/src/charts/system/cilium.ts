@@ -8,7 +8,7 @@ import { makeHostname } from "../../utils/hostnames";
 import { addNamespace } from "./namespaces";
 import type { DualAccess } from "../../utils/dual-access";
 
-const VERSION = "1.18.3";
+const VERSION = "1.20.6";
 
 export class CiliumChart extends Chart {
 	release: Helm;
@@ -30,10 +30,39 @@ export class CiliumChart extends Chart {
 			namespace: "kube-system",
 			helmFlags: ["--include-crds"],
 			values: {
-				// TODO: Review this.
+				// Talos's recommended values (https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium): Cilium
+				// replaces kube-proxy (disabled in talos/patches/common.yaml) and reaches the API server through KubePrism,
+				// Talos's per-node API load balancer, which works before Cilium does.
+				ipam: { mode: "kubernetes" },
+				kubeProxyReplacement: true,
+				k8sServiceHost: "localhost",
+				k8sServicePort: 7445,
+				// Talos mounts cgroup v2 itself, and doesn't allow SYS_MODULE.
+				cgroup: { autoMount: { enabled: false }, hostRoot: "/sys/fs/cgroup" },
+				securityContext: {
+					capabilities: {
+						ciliumAgent: [
+							"CHOWN",
+							"KILL",
+							"NET_ADMIN",
+							"NET_RAW",
+							"IPC_LOCK",
+							"SYS_ADMIN",
+							"SYS_RESOURCE",
+							"DAC_OVERRIDE",
+							"FOWNER",
+							"SETGID",
+							"SETUID",
+						],
+						cleanCiliumState: ["NET_ADMIN", "SYS_ADMIN", "SYS_RESOURCE"],
+					},
+				},
+				// LoadBalancer Services get node addresses (so the local cluster's published ports reach them).
+				// TODO: on the real cluster, LB IPAM with L2 announcements and a pool on the Homelab VLAN may be better.
 				nodeIPAM: {
 					enabled: true,
 				},
+				defaultLBServiceIPAM: "nodeipam",
 				dashboards: {
 					enabled: monitoring.enable,
 					annotations: {

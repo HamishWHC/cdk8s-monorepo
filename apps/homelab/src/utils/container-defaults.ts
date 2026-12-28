@@ -1,15 +1,15 @@
 import { Size } from "cdk8s";
 import { Cpu, ImagePullPolicy, type ContainerProps } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
-import { isK3d } from "./environment";
+import { isLocal } from "./environment";
 
 export interface ContainerDefaultsOptions {}
 
 export function containerDefaults(scope: Construct, _options: ContainerDefaultsOptions = {}) {
-	const k3d = isK3d(scope);
+	const local = isLocal(scope);
 
 	return {
-		imagePullPolicy: k3d ? ImagePullPolicy.IF_NOT_PRESENT : ImagePullPolicy.ALWAYS,
+		imagePullPolicy: local ? ImagePullPolicy.IF_NOT_PRESENT : ImagePullPolicy.ALWAYS,
 		resources: {
 			cpu: {
 				request: Cpu.millis(1),
@@ -24,10 +24,10 @@ export function containerDefaults(scope: Construct, _options: ContainerDefaultsO
 }
 
 export function containerDefaultsString(scope: Construct, _options: ContainerDefaultsOptions = {}) {
-	const k3d = isK3d(scope);
+	const local = isLocal(scope);
 
 	return {
-		imagePullPolicy: k3d ? ImagePullPolicy.IF_NOT_PRESENT : ImagePullPolicy.ALWAYS,
+		imagePullPolicy: local ? ImagePullPolicy.IF_NOT_PRESENT : ImagePullPolicy.ALWAYS,
 		resources: {
 			cpu: {
 				request: "1m",

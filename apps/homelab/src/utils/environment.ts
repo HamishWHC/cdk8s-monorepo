@@ -3,7 +3,8 @@ import type { Construct } from "constructs";
 
 export interface Environment {
 	name: string;
-	isK3d: boolean;
+	/** Whether this is the local cluster (Talos in Docker, `pnpm cli local`) rather than the real one. */
+	isLocal: boolean;
 }
 
 export const EnvironmentContext = createContext<Environment>("Environment", {
@@ -18,8 +19,8 @@ export function getEnvironment(scope: Construct) {
 	return EnvironmentContext.get(scope);
 }
 
-export function isK3d(scope: Construct) {
-	return EnvironmentContext.get(scope).isK3d;
+export function isLocal(scope: Construct) {
+	return EnvironmentContext.get(scope).isLocal;
 }
 
 export function getEnvironmentName(scope: Construct) {

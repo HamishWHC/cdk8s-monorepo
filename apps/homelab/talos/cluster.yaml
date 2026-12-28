@@ -1,0 +1,22 @@
+# The cluster's identity, versions and nodes: read by the justfile (with yq) and by the local cluster in src/cli.ts,
+# so the local cluster runs the same versions as the real one. See docs/talos.md.
+name: homelab
+# The control plane VIP (Layer2VIPConfig in patches/metal.yaml). Keep it outside the Homelab network's DHCP range.
+endpoint: https://192.168.2.10:6443
+vip: 192.168.2.10
+
+talos:
+  version: v1.15.0
+kubernetes:
+  # KubeVirt 1.10 is tested up to Kubernetes 1.37: don't move to 1.38 until KubeVirt is.
+  version: 1.37.4
+
+# Every node is a control plane node that also runs workloads. The addresses are UniFi DHCP reservations.
+# Named for the Alpha Centauri system (A, B, C). TODO: the reserved addresses, once the servers are racked.
+nodes:
+  - name: rigil
+    ip: 192.168.2.11
+  - name: toliman
+    ip: 192.168.2.12
+  - name: proxima
+    ip: 192.168.2.13

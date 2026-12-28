@@ -1,2 +1,3 @@
 /.schema
-/.k3d
+# Local and real cluster credentials (talosconfig, kubeconfig), written by `just talos-config` and `just kubeconfig`.
+/.talos
