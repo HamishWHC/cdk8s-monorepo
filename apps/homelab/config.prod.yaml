@@ -14,6 +14,7 @@ acme:
 secrets:
   onePassword:
     vault: Homelab
+    push: true
 images:
   destination: registry.homelab.hamishwhc.com
 features:
