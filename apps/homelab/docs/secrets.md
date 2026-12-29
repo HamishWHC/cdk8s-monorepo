@@ -4,14 +4,14 @@
 
 `talos/secrets.sops.yaml` is the cluster's secrets bundle from `talosctl gen secrets`: the Talos, Kubernetes and etcd CAs and their keys, the bootstrap token, the secretbox key that encrypts Kubernetes Secrets in etcd, and the cluster ID and secret. Every machine config, talosconfig and kubeconfig derives from it, so it's the one Talos secret worth keeping. It's encrypted with [sops](https://getsops.io) and committed: keys are readable, values aren't.
 
-- `.sops.yaml` encrypts it to my personal MacBook's age key, the same recipient as home-network's secrets. sops finds the private key in `~/.config/sops/age/keys.txt` (via `XDG_CONFIG_HOME`).
+- `.sops.yaml` encrypts it to the homelab's own age key (a post-quantum hybrid `age1pq1…` key, which sops 3.13 handles). The private key lives only in 1Password, as `secretspec/homelab/prod/SOPS_AGE_KEY` in my `Secrets` vault, not in `Homelab`, where the cluster's service account could read it. secretspec hands it to sops as `SOPS_AGE_KEY` (`secretspec.toml`'s prod profile, not cached), so 1Password asks me to approve every decryption. Losing the laptop loses nothing: any machine signed in to 1Password can decrypt the bundle.
 - `just talos-gen-secrets` creates it, once per cluster, and refuses to overwrite it (a new bundle is a new cluster).
-- `talos/render.sh` decrypts it into a temporary directory, only for as long as it takes to render configs.
+- `talos/render.sh` decrypts it (through secretspec) into a temporary directory, only for as long as it takes to render configs.
 - Machine configs are never stored: they contain the whole bundle. The talosconfig and kubeconfig in `.talos/` (gitignored, mode 0600) are client credentials, and can be regenerated with `just talos-config` and `just kubeconfig`.
 
-To read or edit it: `sops talos/secrets.sops.yaml`.
+To read or edit it: `just talos-edit-secrets`.
 
-Adding a recipient means adding its age public key to `.sops.yaml`, then `sops updatekeys talos/secrets.sops.yaml`.
+Adding a recipient means adding its age public key to `.sops.yaml`, then `secretspec run --profile prod -- sops updatekeys talos/secrets.sops.yaml`.
 
 ## App secrets: 1Password and External Secrets
 
