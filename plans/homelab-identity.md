@@ -1,7 +1,7 @@
 # Homelab identity
 
 Repo: cdk8s-monorepo (apps/homelab)
-Status: proposed
+Status: in progress
 Depends on: homelab-secrets.md
 
 ## Goal
@@ -11,7 +11,8 @@ One sign-in for every app: an OIDC provider whose clients and groups are defined
 ## Decisions so far
 
 - **Pocket ID**, managed by the community [pocket-id-operator](https://github.com/aclerici38/pocket-id-operator) (CRDs for groups and OIDC clients; client credentials land in Kubernetes Secrets). Research: the "Homelab IDP" T3 thread. Rauthy is the fallback if the young operator is a problem.
-- **Users aren't declarative.** People and group membership are managed in Pocket ID's admin UI. `PocketIDUserGroup.spec.users` is never set (setting it would replace UI-managed membership); no `PocketIDUser` resources.
+- **Users aren't declarative**, except my own admin account. People and group membership are managed in Pocket ID's admin UI, and `PocketIDUserGroup.spec.users` is never set (setting it would replace UI-managed membership). My admin account is the one `PocketIDUser`: it's created with a one-time login code (in a Secret), so nobody else can claim Pocket ID's `/setup` page first.
+- **Stateless Pocket ID:** Postgres holds the data and the uploaded files (`fileBackend: database`), so there's no volume. The encryption key is a `GeneratedSecret`, pushed to 1Password in prod.
 - **Apps define their own groups**, which can inherit base groups.
 - **Base groups:** `family` (me and my parents), `extended-family` (inherits `family`), `friends`. `admins` isn't in the hierarchy: it's added implicitly to every client's allowed groups.
 - **OpenLDAP, phpLDAPadmin and the Authelia stub are removed.** LLDAP (as the place users are managed, synced into Pocket ID) only if an app ever needs LDAP.
@@ -23,17 +24,18 @@ One sign-in for every app: an OIDC provider whose clients and groups are defined
 
 ```text
 system: SystemChartsConstruct
-└─ pocketIdOperator: PocketIDOperatorChart ("pocket-id-operator")   // CRDs are cluster-wide
-   ├─ crds: Include ("crds")                     // if published separately; otherwise the release installs them
-   └─ release: HelmRelease ("default")
+└─ pocketIdOperator: PocketIDOperatorChart ("pocket-id-operator")   [ns pocket-id-operator]
+   ├─ crds: Include ("crds")                     // the release's crds.yaml; Helm skips the chart's crds/
+   └─ release: HelmRelease ("default")           // instance subchart off
 
 core: CoreChartsConstruct ("core")
 └─ pocketId: PocketIDChart ("pocket-id")         [ns auth]
    ├─ database: PostgresCluster ("db")
    ├─ encryptionKey: GeneratedSecret ("encryption-key")
-   ├─ instance: PocketIDInstance ("default")     // operator CRD
+   ├─ instance: PocketIDInstance ("default")     // operator CRD; 1 replica
    ├─ gateway: HTTPGateway ("gateway")           // auth.<main domain>
    ├─ route: HttpRoute ("route")
+   ├─ admin: PocketIDUser ("admin")              // me, from config; login code on create
    ├─ admins: IdPGroup ("admins")
    └─ groups: { family, extendedFamily, friends }: IdPGroup
 
@@ -42,20 +44,21 @@ IdPGroup (id)                                    // members managed in the UI
    props: { name; displayName?; inherits?: IdPGroup[] }
    exposes groupNames: its own name plus every inherited group's, transitively
 
-OIDCClient (id)                                  // finds the Pocket ID instance via context
+OIDCClient (id)                                  // finds Pocket ID with getCoreCharts(scope)
 └─ client: PocketIDOIDCClient ("default")
-   props: { redirectUris; allowedGroups: IdPGroup[]; pkce?; public?; logoUrl?; … }
-   allowedUserGroups = admins + the expanded groupNames, always set explicitly
-   (an unset list admits everyone)
-   exposes clientId, issuerUrl, discoveryUrl, and the operator's `<name>-oidc-credentials`
-   Secret through the shared secret interface
+   props: { callbackUrls; allowedGroups: IdPGroup[]; public?; pkce?; launchUrl?; logoName? }
+   clientID is fixed ("<namespace>-<id>"), so it's known at synth time
+   allowedUserGroups = admins + every expanded group, always set explicitly
+   exposes clientId, issuerUrl, and the operator's credentials Secret as a SecretSource
 
 SSOGate (id)                                     // for apps without OIDC
-├─ client: OIDCClient ("client")
+├─ client: OIDCClient ("client")                 // callback https://<host>/oauth2/callback
 └─ policy: SecurityPolicy ("default")            // Envoy Gateway OIDC on the route, plus authorization
                                                  // requiring one of the allowed groups in the groups claim
-   props: { route: HttpRoute; allowedGroups: IdPGroup[] }
+   props: { route: HttpRoute; hostname; allowedGroups: IdPGroup[] }
 ```
+
+Groups and clients only work in charts built after core (apps). Longhorn's UI is a system chart, so `RootConstruct` adds its `SSOGate` (admins only) once core exists.
 
 An app chart, e.g. Jellyfin:
 
@@ -76,5 +79,5 @@ Apps that map roles from the groups claim are configured with the expanded `grou
 ## Done when
 
 - Pocket ID runs from cdk8s on the local cluster, with the base groups.
-- The debug app sits behind an `SSOGate`, and one OIDC-native app signs in with an `OIDCClient`.
+- The debug app and Longhorn's UI sit behind an `SSOGate`. (One OIDC-native app signing in with an `OIDCClient` waits for the first such app.)
 - OpenLDAP, phpLDAPadmin and Authelia are gone.

@@ -21,5 +21,5 @@ Sections, as relevant: Goal, Decisions so far (including my stated preferences),
 | ------------------------------------------------ | ------- | --------------------------- |
 | [homelab-deployments.md](homelab-deployments.md) | homelab | proposed (stage 1 in place) |
 | [homelab-secrets.md](homelab-secrets.md)         | homelab | in progress                 |
-| [homelab-identity.md](homelab-identity.md)       | homelab | proposed                    |
+| [homelab-identity.md](homelab-identity.md)       | homelab | in progress                 |
 | [homelab-vms.md](homelab-vms.md)                 | homelab | proposed                    |
