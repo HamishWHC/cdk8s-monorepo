@@ -1,35 +1,57 @@
 # The Homelab TODOs
 
-## Features
+Ticked means implemented in the IaC; nothing is deployed until the servers are installed. Items marked
+"(deciding)" have an open choice; plans for agreed work go in `plans/`.
 
-- [ ] Dev/Staging Environments
-- [ ] secret gen operator
-- [ ] Reloader
+## Platform
 
-## Services
-
-- [ ] cilium or metallb or both?
+- [x] Cilium (node IPAM for now; LB IPAM with L2 announcements later)
 - [x] cert-manager
-- [ ] external-dns
-- [ ] envoy, not traefik
-- [ ] IDP
-    - Authentik?
-    - Keycloak?
-    - Ory?
-    - Zitadel?
-- [ ] KubeVirt
-- [ ] Pterodactyl/Shulker/game shit
-- [ ] smokeping
-- [ ] LGTM stack
-- [ ] ngrok/rev shell receiver/tunnelling
-- [ ] tailscale exit node/subnet router
-- [ ] NextDNS replacement?
-- [ ] dn42
-- [ ] paperless
+- [x] Envoy Gateway
+- [x] OpenEBS LocalPV hostpath
+- [x] CloudNativePG
+- [ ] Longhorn (on each node's second SSD)
+- [ ] Secrets: External Secrets Operator + 1Password (`plans/homelab-secrets.md`)
+- [ ] Reloader
+- [ ] Backups: Longhorn backups and CNPG backups to the NAS, scheduled etcd snapshots off the cluster (deciding: Velero)
+- [ ] Synology CSI, so apps can use NAS volumes
+- [ ] external-dns: UniFi (internal names) and Cloudflare (public names)
+- [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
+- [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
+- [ ] IdP that this project can configure as code (deciding: Pocket ID with pocket-id-operator recommended; Authelia + LLDAP as the fallback). Replaces OpenLDAP and phpLDAPadmin
+- [ ] Dev/staging clusters (deciding)
 
-## Ideas for Small Projects
+## Observability
 
-- [ ] Kuberhealthy in Rust
-- [ ] Secret Template Resource and UI
-- [ ] An SSO server with a k8s operator
-    - or an operator for zitadel/ory/whatever the fuck
+- [ ] Grafana stack: metrics, Loki, Tempo, Grafana, alerting (deciding: Prometheus or Mimir, and how to avoid kube-prometheus-stack)
+- [ ] Latency and uptime probes into Grafana (blackbox exporter), in place of smokeping
+
+## Networking
+
+- [ ] Tailscale subnet router and exit node (deciding: Tailscale, Headscale or NetBird)
+- [ ] Tunnelling and reverse-shell receiver (deciding: frp, Pangolin, Cloudflare Tunnel)
+- [ ] DNS filtering, to replace NextDNS (deciding: AdGuard Home or Blocky)
+
+## VMs
+
+- [ ] KubeVirt (`plans/homelab-vms.md`)
+- [ ] Home Assistant OS VM
+- [ ] NixOS VM running a T3 Code server, configured from my NixOS config
+- [ ] A UI for ad-hoc VMs and networks (deciding: kubevirt-manager, Headlamp's KubeVirt plugin)
+- [ ] dn42: VMs I set up by hand, to learn; not cluster resources
+
+## Apps
+
+- [ ] Paperless-ngx
+- [ ] Actual Budget (check alternatives first)
+- [ ] Jellyfin + *arr stack (deciding how much). Media on one NAS share mounted by static NFS at `/data` in every app, for hardlinks
+- [ ] Game servers: Minecraft and Factorio at least (deciding: pilot Gameplane; fallback is cdk8s constructs over itzg/minecraft-server and factoriotools)
+- [ ] GitHub Actions runners for my repos (Actions Runner Controller)
+
+## Later, maybe
+
+- [ ] Local LLMs (Ollama + Open WebUI), once there's a better GPU
+- [ ] Immich (photos are in iCloud already)
+- [ ] Navidrome / music
+- [ ] My own projects' deployments, case by case
+- [ ] Secret Template resource and UI

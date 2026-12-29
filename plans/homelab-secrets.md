@@ -10,39 +10,91 @@ One way to hold every homelab secret (Talos, in-cluster apps, and any automation
 
 ## Decisions so far
 
-- **The Talos secrets bundle is sops+age, committed** (done; `apps/homelab/docs/secrets.md`). It's big, changes almost never, must be versioned with the cluster's config, and only the laptop needs it. This mirrors home-network.
-- The tools on hand are sops, age, secretspec (0.22, with 1Password and sops providers) and the 1Password CLI.
+- **The Talos secrets bundle is sops+age, committed** (done; `apps/homelab/docs/secrets.md`).
+- **App secrets live in 1Password** (a Families account), in a new dedicated **`Homelab`** vault, not the existing `Secrets` vault. The cluster's service account needs write access (for PushSecret), and scoping that to a vault holding only cluster secrets keeps my other projects' secrets out of reach. Local clusters read a separate **`Homelab Dev`** vault, read-only.
+- **The cluster reads them with External Secrets Operator** and its `onepasswordSDK` provider (service-account auth; the Connect provider is deprecated). cdk8s only synthesises references, so `dist/` stays secret-free.
+- **Generated secrets** (database passwords, encryption keys: values nobody needs to know) are generated in the cluster by ESO's `Password` generator and, in prod, **backed up to 1Password with PushSecret**, so a rebuilt cluster gets the same values and restored data still matches.
+- **Local clusters don't push.** They generate in-cluster only, so any number of local clusters can run without touching 1Password beyond reading `Homelab Dev`.
+- **Reloader** restarts workloads when a Secret or ConfigMap they use changes.
+- The store is one `ClusterSecretStore`, inline in the chart (no custom construct for a single resource).
 
 ## Proposal
 
-1. **App secrets live in 1Password**, in a dedicated `Homelab` vault, one item per secret (Cloudflare API token, OIDC client secrets, …). 1Password is already where I keep secrets by hand, so it's the source of truth; nothing new to back up.
-2. **The cluster reads them with External Secrets Operator** (v3, `external-secrets.io/v1`) and its `onepasswordSDK` provider. That provider authenticates with a 1Password service account; the Connect provider is deprecated. cdk8s only synthesises `ClusterSecretStore`s and `ExternalSecret`s, which hold references, so `dist/` stays secret-free and stays GitOps-ready.
-    - The service account is read-only, scoped to the `Homelab` vault.
-    - 1Password rate-limits service accounts: about 1,000 reads a day on Families plans. So refresh intervals are long (24h), with the SDK's cache on. Rotations are applied by forcing a refresh.
-3. **Bootstrap is one recipe:** `just bootstrap-secrets` copies the service account token from 1Password (`op read`) into a Secret in the `external-secrets` namespace. It's the only secret placed by hand.
-4. **Locally**, the same `ExternalSecret`s read a separate `Homelab Dev` vault, with its own service account. Local and real secrets never mix, and local clusters can be recreated freely.
-5. **secretspec isn't needed for the cluster.** It stays the way to give a _process_ secrets (e.g. a Cloudflare token for a future DNS script), with the `onepassword` provider and a keyring cache, as in cyca-tracker.
-6. **Disaster recovery:**
-    - Add a second age recipient to `.sops.yaml`: an offline break-glass key, on paper or a YubiKey with age-plugin-yubikey. Without it, losing the MacBook means losing the Talos bundle.
-    - Keep a copy of the MacBook's age private key in 1Password.
-    - Keep regular etcd snapshots (`just etcd-snapshot`) somewhere off the cluster.
+### Construct tree
+
+```text
+RootConstruct ("default")
+└─ system: SystemChartsConstruct ("sys")
+   ├─ externalSecrets: ExternalSecretsChart ("external-secrets")   [ns external-secrets]
+   │  ├─ crds: Include ("crds")
+   │  ├─ release: HelmRelease ("default")
+   │  └─ store: ClusterSecretStore ("onepassword")   // vault Homelab (prod) or Homelab Dev (local);
+   │                                                 // service-account token from `just bootstrap-secrets`;
+   │                                                 // applied after the release (kapp change rule)
+   └─ reloader: ReloaderChart ("reloader")          [ns reloader]
+      └─ release: HelmRelease ("default")
+
+OnePasswordSecret (id)                               // a value I keep in 1Password by hand
+└─ externalSecret: ExternalSecret ("default")
+   props: { item: string; keys: Record<secretKey, onePasswordField> }
+
+GeneratedSecret (id)                                 // a value nobody needs to know
+├─ generator: Password ("generator")                 // per-key length, symbols, encoding
+├─ generated: ExternalSecret ("generated")           // prod only: generator → staging Secret, generated once
+├─ push: PushSecret ("push")                         // prod only: staging Secret → 1Password, IfNotExists
+└─ externalSecret: ExternalSecret ("default")        // prod: 1Password item → Secret;
+                                                     // local: generator → Secret directly
+   props: { keys: Record<secretKey, { length?; symbols?; encoding? }> }
+```
+
+- **One Secret name either way.** Charts consume `GeneratedSecret` and `OnePasswordSecret` through a shared interface: `secretName`, `keyRef(key)` (for raw specs and CRDs) and `envValue(key)` (for cdk8s-plus containers).
+- **Why the extra hop in prod:** the push only happens if the 1Password item doesn't exist yet, and the Secret apps use is always read back from 1Password. After a rebuild, the generator makes a new value, the push is skipped, and apps get the original value.
+- `reloadOnChange(workload)` adds Reloader's annotation.
+- The ESO CRDs are added to `cdk8s.yaml` and imported.
+
+### Pushed items in 1Password
+
+One item per `GeneratedSecret` in the `Homelab` vault:
+
+```text
+Title:   auth/pocket-id-db-app            // <namespace>/<name>
+Tags:    homelab · generated · ns:auth
+Fields:  username   app
+         password   ••••••••••••••••      // concealed; one field per key
+Notes:   Generated by the homelab cluster. Editing this changes the cluster's value at the next refresh.
+```
+
+To verify against a throwaway vault before relying on it: the item category ESO creates, whether tags and notes can be set on push, and that `updatePolicy: IfNotExists` is supported by the SDK provider. Without tags, the `<namespace>/` title prefix still groups them.
+
+### Rate limits
+
+1Password service accounts are rate-limited (roughly 1,000 reads a day on Families). Refresh intervals are long (24h) with the SDK's cache on; rotations are applied by forcing a refresh. Local clusters share the `Homelab Dev` service account's limit, which matters more with several running.
+
+### Bootstrap
+
+`just bootstrap-secrets` reads the service-account token from 1Password (`op read`) and creates the Secret in `external-secrets`. It's the only secret placed by hand. `just local` does the same with the dev token.
+
+### Other decisions
+
+- **secretspec isn't needed for the cluster.** It stays the way to give a _process_ secrets (e.g. a DNS script), with the `onepassword` provider, as in cyca-tracker.
+- **Disaster recovery:** add a second age recipient to `.sops.yaml` (an offline break-glass key, on paper or a YubiKey with age-plugin-yubikey), keep a copy of the MacBook's age key in 1Password, and keep etcd snapshots off the cluster.
 
 ## Alternatives considered
 
-- **sops for everything** (Flux's sops decryption, or KSOPS): secrets are versioned with the code, and only the age key needs placing. But it needs a GitOps controller, which I don't run yet, and every rotation is a commit. It's the natural move if I adopt Flux: keep the age key as the one bootstrap secret.
+- **sops for everything** (Flux's sops decryption, or KSOPS): the natural move once Flux applies manifests (GitOps stage); every rotation is a commit.
 - **Sealed Secrets:** its controller's key becomes another thing to back up, and values can't be read back from git.
-- **1Password Operator:** 1Password-only and narrower than ESO. ESO can later push secrets (PushSecret) and supports other stores.
-- **Self-hosted stores (OpenBao, Infisical, Vaultwarden):** running a secret store on the cluster it serves is a bootstrap loop, and it's more to operate.
+- **1Password Operator:** 1Password-only and narrower than ESO (no generators, no PushSecret).
+- **Self-hosted stores (OpenBao, Infisical, Vaultwarden):** a secret store on the cluster it serves is a bootstrap loop.
 - **The secretspec Node SDK at synth time:** cdk8s would write the values into `dist/`. No.
 
 ## Open questions
 
-- Is the 1Password account Families or Individual? Service accounts and their limits depend on the plan.
 - Paper or YubiKey for the break-glass age key?
 
 ## Done when
 
-- ESO is deployed from cdk8s, with a `ClusterSecretStore` per environment.
+- ESO and Reloader are installed via Flux, with the `ClusterSecretStore` for each environment.
+- `GeneratedSecret` and `OnePasswordSecret` exist, and `PostgresCluster` uses `GeneratedSecret`.
 - `just bootstrap-secrets` exists.
 - cert-manager's Cloudflare token comes from 1Password; `config.prod.yaml`'s `$CLOUDFLARE_API_TOKEN` placeholder goes.
 - The break-glass recipient is in `.sops.yaml`.
