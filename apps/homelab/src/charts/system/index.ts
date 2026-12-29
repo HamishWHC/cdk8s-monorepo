@@ -12,6 +12,7 @@ import { FluxChart } from "./flux";
 import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
 import { PKIChart } from "./pki";
+import { ReloaderChart } from "./reloader";
 import { after } from "../../constructs/helm-release";
 import type { IConstruct } from "constructs";
 
@@ -36,6 +37,7 @@ export class SystemChartsConstruct extends Construct {
 	cnpg: CNPGChart;
 
 	externalSecrets: ExternalSecretsChart;
+	reloader: ReloaderChart;
 
 	constructor(scope: Construct, id: string, props: SystemChartsConstructProps) {
 		super(scope, id);
@@ -75,6 +77,7 @@ export class SystemChartsConstruct extends Construct {
 		});
 
 		this.externalSecrets = new ExternalSecretsChart(this, "external-secrets", { ...props.defaultChartProps });
+		this.reloader = new ReloaderChart(this, "reloader", { ...props.defaultChartProps });
 	}
 
 	/**
