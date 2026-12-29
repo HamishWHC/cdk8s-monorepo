@@ -32,6 +32,17 @@ export const Config = z.object({
 				),
 		}),
 	}),
+	backups: z
+		.object({
+			s3: z.object({
+				endpoint: z.url().describe("The S3 server, e.g. the NAS"),
+				bucket: z.string(),
+			}),
+		})
+		.optional()
+		.describe(
+			"Where databases back up to. Without it, nothing backs up. Credentials are the 1Password item barman-cloud-s3.",
+		),
 	features: z
 		.object({
 			monitoring: featureToggle({}),
