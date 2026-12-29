@@ -44,6 +44,11 @@ deploy env="prod":
     pnpm --silent cli synth --env {{ env }} >"$manifests"
     kapp deploy --app homelab --file "$manifests" --diff-changes
 
+# Place the 1Password token in the real cluster before the first deploy (docs/secrets.md). --force replaces it.
+[group("app")]
+bootstrap-secrets *args:
+    scripts/bootstrap-secrets.sh prod --kubeconfig "$KUBECONFIG" {{ args }}
+
 # ---------------------------------------------------------------------------------------------------------------------
 # The local cluster: Talos in Docker, with the real cluster's versions and patches (src/cli.ts)
 

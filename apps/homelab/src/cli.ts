@@ -140,6 +140,15 @@ await cdk8sOpinionatedCli({
 
 					return { env };
 				},
+				// The 1Password token External Secrets reads Homelab Dev with: never in the manifests.
+				async preDeploy({ kubeconfig, kubeContext }) {
+					assert(kubeconfig !== null, "Talos local clusters have their own kubeconfig");
+					await execa(
+						path.join(APP_ROOT, "scripts/bootstrap-secrets.sh"),
+						["local", "--kubeconfig", kubeconfig, "--context", kubeContext],
+						{ stdout: "inherit", stderr: "inherit" },
+					);
+				},
 			},
 		},
 	},
