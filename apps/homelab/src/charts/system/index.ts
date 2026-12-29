@@ -4,6 +4,7 @@ import { ACMEChart } from "./acme";
 import { CertManagerChart } from "./cert-manager";
 import { CertificateStoreChart } from "./certificate-store";
 import { CiliumChart } from "./cilium";
+import { CloudflareChart } from "./cloudflare";
 import { CNPGChart } from "./cnpg";
 import { DNSOverridesChart } from "./dns-overrides";
 import { EnvoyGatewayChart } from "./envoy-gateway";
@@ -27,6 +28,7 @@ export class SystemChartsConstruct extends Construct {
 	cilium: CiliumChart;
 	openebs: OpenEBSChart;
 
+	cloudflare: CloudflareChart;
 	certManager: CertManagerChart;
 	pki: PKIChart;
 	acme: ACMEChart;
@@ -48,6 +50,7 @@ export class SystemChartsConstruct extends Construct {
 		this.cilium = new CiliumChart(this, "cilium", { ...props.defaultChartProps });
 		this.openebs = new OpenEBSChart(this, "openebs", { ...props.defaultChartProps });
 
+		this.cloudflare = new CloudflareChart(this, "cloudflare", { ...props.defaultChartProps });
 		this.certManager = new CertManagerChart(this, "cert-manager", {
 			...props.defaultChartProps,
 			namespace: "cert-manager",
@@ -57,6 +60,7 @@ export class SystemChartsConstruct extends Construct {
 			...props.defaultChartProps,
 			namespace: "cert-manager",
 			pki: this.pki,
+			cloudflare: this.cloudflare,
 		});
 		this.certificateStore = new CertificateStoreChart(this, "certificate-store", {
 			...props.defaultChartProps,

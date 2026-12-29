@@ -10,10 +10,12 @@ import { getEnvironment } from "../../utils/environment";
 import { generateName } from "../../utils/generate-name";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace } from "./namespaces";
+import type { CloudflareChart } from "./cloudflare";
 import type { PKIChart } from "./pki";
 
 export interface ACMEChartProps extends NamespacedChartProps {
 	pki: PKIChart;
+	cloudflare: CloudflareChart;
 }
 
 export class ACMEChart extends Chart {
@@ -49,7 +51,7 @@ export class ACMEChart extends Chart {
 								`DNS credentials must be provided for domain ${d.domain} when ACME is enabled.`,
 							);
 							return {
-								dns01: makeSolver(solverScope, d.credentials),
+								dns01: makeSolver(solverScope, d.credentials, { cloudflare: props.cloudflare.token }),
 							};
 						}),
 					},
