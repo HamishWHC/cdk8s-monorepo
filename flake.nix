@@ -83,6 +83,9 @@
             pkgs.kubernetes-helm
             pkgs.kapp
             pkgs.kbld
+            # The 1Password token bootstrap (apps/homelab/scripts/bootstrap-secrets.sh). Its 1Password provider uses `op`,
+            # which isn't here: it comes with the 1Password app, whose desktop integration it signs in through.
+            pkgs.secretspec
 
             # Talos: apps/homelab/talos/render.sh and the justfile.
             (talosctl pkgs)
