@@ -10,11 +10,13 @@ import { DNSOverridesChart } from "./dns-overrides";
 import { EnvoyGatewayChart } from "./envoy-gateway";
 import { ExternalSecretsChart } from "./external-secrets";
 import { FluxChart } from "./flux";
+import { LonghornChart } from "./longhorn";
 import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
 import { PKIChart } from "./pki";
 import { ReloaderChart } from "./reloader";
 import { after } from "../../constructs/helm-release";
+import { isLocal } from "../../utils/environment";
 import type { IConstruct } from "constructs";
 
 export interface SystemChartsConstructProps {
@@ -36,6 +38,7 @@ export class SystemChartsConstruct extends Construct {
 
 	envoyGateway: EnvoyGatewayChart;
 
+	longhorn?: LonghornChart;
 	cnpg: CNPGChart;
 
 	externalSecrets: ExternalSecretsChart;
@@ -75,6 +78,14 @@ export class SystemChartsConstruct extends Construct {
 
 		this.cilium.addGatewayAndRoute(this.envoyGateway.classes);
 
+		// Longhorn can't run in Talos-in-Docker; local clusters get a hostpath `replicated` class (openebs.ts).
+		if (!isLocal(this)) {
+			this.longhorn = new LonghornChart(this, "longhorn", {
+				...props.defaultChartProps,
+				gatewayClasses: this.envoyGateway.classes,
+			});
+		}
+
 		this.cnpg = new CNPGChart(this, "cnpg", {
 			...props.defaultChartProps,
 			namespace: "cnpg-system",
@@ -93,6 +104,10 @@ export class SystemChartsConstruct extends Construct {
 		after(this.certManager.release, root, (object) => object.apiGroup.endsWith("cert-manager.io"));
 		after(this.cnpg.release, root, (object) => object.apiGroup === "postgresql.cnpg.io");
 		after(this.cnpg.barmanCloud, root, (object) => object.apiGroup === "barmancloud.cnpg.io");
+		// Helm installs Longhorn's CRDs (its chart has no switch), so its resources also wait for the release.
+		if (this.longhorn) {
+			after(this.longhorn.release, root, (object) => object.apiGroup === "longhorn.io");
+		}
 		after(this.externalSecrets.release, root, (object) => object.apiGroup.endsWith("external-secrets.io"));
 	}
 }
