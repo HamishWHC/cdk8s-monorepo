@@ -1,11 +1,9 @@
-import { Secret } from "cdk8s-plus-37";
+import { Names } from "cdk8s";
 import { Construct } from "constructs";
 import { Cluster } from "../imports/postgresql.cnpg.io";
+import { GeneratedSecret } from "./generated-secret";
 
-export interface PostgresClusterProps {
-	appUserPassword?: string;
-	postgresUserPassword?: string;
-}
+export interface PostgresClusterProps {}
 
 export type PostgresServiceKey = "rw" | "r" | "ro";
 export interface PostgresServiceRef {
@@ -17,32 +15,29 @@ export interface PostgresServiceRef {
 export class PostgresCluster extends Construct {
 	cluster: Cluster;
 
-	appUserPassword: string;
-	appUserCredentialsSecret: Secret;
-	postgresUserPassword: string;
-	postgresUserCredentialsSecret: Secret;
+	appUserCredentialsSecret: GeneratedSecret<"password", "username">;
+	postgresUserCredentialsSecret: GeneratedSecret<"password", "username">;
 
 	serviceRefs: Record<PostgresServiceKey, PostgresServiceRef>;
 
 	// backup: ScheduledBackup;
 
-	constructor(scope: Construct, id: string, props: PostgresClusterProps) {
+	constructor(scope: Construct, id: string, _props: PostgresClusterProps = {}) {
 		super(scope, id);
 
-		this.appUserPassword = props.appUserPassword ?? "Verysecure2025";
-		this.appUserCredentialsSecret = new Secret(this, "app-credentials", {
-			stringData: {
-				username: "app",
-				password: this.appUserPassword,
-			},
+		const name = Names.toDnsLabel(this);
+		// CloudNativePG reads both as basic-auth Secrets.
+		this.appUserCredentialsSecret = new GeneratedSecret(this, "app-credentials", {
+			name: `${name}-app`,
+			keys: { password: {} },
+			static: { username: "app" },
+			type: "kubernetes.io/basic-auth",
 		});
-
-		this.postgresUserPassword = props.postgresUserPassword ?? "Verysecure2025";
-		this.postgresUserCredentialsSecret = new Secret(this, "postgres-credentials", {
-			stringData: {
-				username: "postgres",
-				password: this.postgresUserPassword,
-			},
+		this.postgresUserCredentialsSecret = new GeneratedSecret(this, "postgres-credentials", {
+			name: `${name}-superuser`,
+			keys: { password: {} },
+			static: { username: "postgres" },
+			type: "kubernetes.io/basic-auth",
 		});
 
 		this.cluster = new Cluster(this, "default", {
@@ -55,12 +50,12 @@ export class PostgresCluster extends Construct {
 				},
 				enableSuperuserAccess: true,
 				superuserSecret: {
-					name: this.postgresUserCredentialsSecret.name,
+					name: this.postgresUserCredentialsSecret.secretName,
 				},
 				bootstrap: {
 					initdb: {
 						secret: {
-							name: this.appUserCredentialsSecret.name,
+							name: this.appUserCredentialsSecret.secretName,
 						},
 					},
 				},
