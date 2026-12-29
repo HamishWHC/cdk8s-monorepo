@@ -10,7 +10,6 @@ export interface CoreChartsConstructProps {
 export class CoreChartsConstruct extends Construct {
 	openLDAP: OpenLDAPChart;
 	phpLDAPAdmin: PHPLDAPAdminChart;
-	// authelia: AutheliaChart;
 
 	constructor(scope: Construct, id: string, props: CoreChartsConstructProps) {
 		super(scope, id);
@@ -24,9 +23,5 @@ export class CoreChartsConstruct extends Construct {
 			namespace: "auth",
 			ldapService: this.openLDAP.service,
 		});
-		// this.authelia = new AutheliaChart(this, "authelia", {
-		// 	...props.defaultChartProps,
-		// 	namespace: "auth",
-		// });
 	}
 }

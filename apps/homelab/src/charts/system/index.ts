@@ -7,9 +7,12 @@ import { CiliumChart } from "./cilium";
 import { CNPGChart } from "./cnpg";
 import { DNSOverridesChart } from "./dns-overrides";
 import { EnvoyGatewayChart } from "./envoy-gateway";
+import { FluxChart } from "./flux";
 import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
 import { PKIChart } from "./pki";
+import { after } from "../../constructs/helm-release";
+import type { IConstruct } from "constructs";
 
 export interface SystemChartsConstructProps {
 	defaultChartProps?: ChartProps;
@@ -17,6 +20,7 @@ export interface SystemChartsConstructProps {
 
 export class SystemChartsConstruct extends Construct {
 	namespaces: NamespacesChart;
+	flux: FluxChart;
 	dnsOverrides: DNSOverridesChart;
 	cilium: CiliumChart;
 	openebs: OpenEBSChart;
@@ -34,6 +38,7 @@ export class SystemChartsConstruct extends Construct {
 		super(scope, id);
 
 		this.namespaces = new NamespacesChart(this, "namespaces", props.defaultChartProps ?? {});
+		this.flux = new FluxChart(this, "flux", { ...props.defaultChartProps, namespace: "flux-system" });
 		this.dnsOverrides = new DNSOverridesChart(this, "dns-overrides", { ...props.defaultChartProps });
 		this.cilium = new CiliumChart(this, "cilium", { ...props.defaultChartProps });
 		this.openebs = new OpenEBSChart(this, "openebs", { ...props.defaultChartProps });
@@ -65,5 +70,14 @@ export class SystemChartsConstruct extends Construct {
 			...props.defaultChartProps,
 			namespace: "kube-system",
 		});
+	}
+
+	/**
+	 * Makes kapp apply resources validated by a release's webhook only once that release is installed. Call it after
+	 * every chart has been created, so resources added by later charts (e.g. certificates) are covered.
+	 */
+	orderAfterReleases(root: IConstruct) {
+		after(this.certManager.release, root, (object) => object.apiGroup.endsWith("cert-manager.io"));
+		after(this.cnpg.release, root, (object) => object.apiGroup === "postgresql.cnpg.io");
 	}
 }

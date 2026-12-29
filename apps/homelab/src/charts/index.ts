@@ -10,6 +10,7 @@ import { CoreChartsConstruct } from "./core";
 import { SystemChartsConstruct } from "./system";
 import { setupCertificateStoreChartContext } from "./system/certificate-store";
 import { setupDNSOverridesChartContext } from "./system/dns-overrides";
+import { setupFluxChartContext } from "./system/flux";
 import { setupNamespacesChartContext } from "./system/namespaces";
 
 const RootConstructContext = createContext<RootConstruct>("RootConstruct");
@@ -48,6 +49,7 @@ export class RootConstruct extends Construct {
 		setupEnvironmentContext(this, environment);
 		setupImageBuilderContext(this);
 		setupNamespacesChartContext(this, { defaultNamespaceName });
+		setupFluxChartContext(this);
 		setupDNSOverridesChartContext(this);
 		setupCertificateStoreChartContext(this);
 
@@ -56,5 +58,8 @@ export class RootConstruct extends Construct {
 		this.apps = new AppsChartsConstruct(this, "apps", { defaultChartProps });
 
 		this.imageBuilder = new ImageBuilder(this, "kbld-config", defaultChartProps);
+
+		// Last, once every resource exists: resources a release's webhook validates wait for that release.
+		this.system.orderAfterReleases(this);
 	}
 }
