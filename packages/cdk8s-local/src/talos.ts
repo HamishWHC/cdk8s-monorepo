@@ -137,17 +137,19 @@ export async function talosClusterExists(clusterName: string): Promise<boolean> 
  * `talosctl cluster destroy` alone can't (it needs the state file, written last).
  */
 export async function deleteTalosCluster(clusterName: string, config: TalosConfig | undefined) {
+	// The registry first: talosctl can't remove the cluster's network while it's still connected.
+	const registries = await containerIds(`label=${REGISTRY_LABEL}=${clusterName}`);
+	if (registries.length > 0) {
+		await $`docker rm -f ${registries}`;
+	}
 	await $({
 		reject: false,
 		stdout: "inherit",
 		stderr: "inherit",
 	})`talosctl cluster destroy --force --name ${clusterName} --state ${talosStateDir(config)}`;
-	const containers = [
-		...(await containerIds(`label=talos.cluster.name=${clusterName}`)),
-		...(await containerIds(`label=${REGISTRY_LABEL}=${clusterName}`)),
-	];
-	if (containers.length > 0) {
-		await $`docker rm -f ${containers}`;
+	const nodes = await containerIds(`label=talos.cluster.name=${clusterName}`);
+	if (nodes.length > 0) {
+		await $`docker rm -f ${nodes}`;
 	}
 	await $({ reject: false })`docker network rm ${clusterName}`;
 	await rm(path.join(talosStateDir(config), clusterName), { recursive: true, force: true });
