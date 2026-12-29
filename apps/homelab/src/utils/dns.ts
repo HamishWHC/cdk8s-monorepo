@@ -1,29 +1,22 @@
-import { Secret } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
+import { OnePasswordSecret } from "../constructs/one-password-secret";
 import type { ClusterIssuerSpecAcmeSolversDns01 } from "../imports/cert-manager.io";
-import type { DNSCredentials } from "../schema/config/dns";
+import type { CloudflareCredentials, DNSCredentials } from "../schema/config/dns";
 
 const DNS_PROVIDERS = {
 	cloudflare: {
 		solver: (scope, { apiToken }) => {
-			const secret = new Secret(scope, "cloudflare-credentials", {
-				type: "Opaque",
-				stringData: {
-					apiToken,
-				},
-			});
-
-			return {
-				cloudflare: {
-					apiTokenSecretRef: {
-						name: secret.name,
-						key: "apiToken",
-					},
-				},
-			};
+			const secret = cloudflareSecret(scope, apiToken);
+			return { cloudflare: { apiTokenSecretRef: secret.keyRef("apiToken") } };
 		},
-		externalDNS: (_scope, { apiToken }) => {
-			return { env: [{ name: "CF_API_TOKEN", value: apiToken }], volumes: [], mounts: [], extraArgs: [] };
+		externalDNS: (scope, { apiToken }) => {
+			const secret = cloudflareSecret(scope, apiToken);
+			return {
+				env: [{ name: "CF_API_TOKEN", valueFrom: { secretKeyRef: secret.keyRef("apiToken") } }],
+				volumes: [],
+				mounts: [],
+				extraArgs: [],
+			};
 		},
 	},
 } satisfies {
@@ -32,9 +25,21 @@ const DNS_PROVIDERS = {
 		externalDNS(
 			scope: Construct,
 			credentials: P,
-		): { env: { name: string; value: string }[]; volumes: unknown[]; mounts: unknown[]; extraArgs: string[] };
+		): {
+			env: { name: string; valueFrom: { secretKeyRef: { name: string; key: string } } }[];
+			volumes: unknown[];
+			mounts: unknown[];
+			extraArgs: string[];
+		};
 	};
 };
+
+function cloudflareSecret(scope: Construct, apiToken: CloudflareCredentials["apiToken"]) {
+	return new OnePasswordSecret(scope, "cloudflare-credentials", {
+		item: apiToken.item,
+		keys: { apiToken: apiToken.field },
+	});
+}
 
 // A switch narrows `credentials` per provider, which indexing `DNS_PROVIDERS` by the provider can't (correlated unions).
 const providerFor = (credentials: DNSCredentials) => {
