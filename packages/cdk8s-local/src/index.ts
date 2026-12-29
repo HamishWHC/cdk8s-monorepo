@@ -250,6 +250,8 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 				return 1;
 			}
 
+			await config.hooks?.preDeploy?.(synthCtx);
+
 			// TODO: Re-evaluate if this is needed in general - it was originally added as I used to only include CRDs when creating a cluster.
 			// const filterJson = {
 			// 	not: { and: [{ ops: ["delete"] }, { existingResource: { kinds: ["CustomResourceDefinition"] } }] },
