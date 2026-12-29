@@ -77,7 +77,8 @@ export class SystemChartsConstruct extends Construct {
 
 		this.cnpg = new CNPGChart(this, "cnpg", {
 			...props.defaultChartProps,
-			namespace: "kube-system",
+			namespace: "cnpg-system",
+			certManagerRelease: this.certManager.release,
 		});
 
 		this.externalSecrets = new ExternalSecretsChart(this, "external-secrets", { ...props.defaultChartProps });
@@ -91,6 +92,7 @@ export class SystemChartsConstruct extends Construct {
 	orderAfterReleases(root: IConstruct) {
 		after(this.certManager.release, root, (object) => object.apiGroup.endsWith("cert-manager.io"));
 		after(this.cnpg.release, root, (object) => object.apiGroup === "postgresql.cnpg.io");
+		after(this.cnpg.barmanCloud, root, (object) => object.apiGroup === "barmancloud.cnpg.io");
 		after(this.externalSecrets.release, root, (object) => object.apiGroup.endsWith("external-secrets.io"));
 	}
 }
