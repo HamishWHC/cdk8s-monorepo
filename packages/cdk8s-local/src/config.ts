@@ -13,7 +13,7 @@ export interface Context<Args, Data> extends CommonContext<Args, Data, "local"> 
 
 export interface SynthContext<Args, Data> extends Context<Args, Data> {
 	/**
-	 * Indicates whether the k3d cluster was created during this run.
+	 * Indicates whether the cluster was created during this run.
 	 */
 	create: boolean;
 	/**
@@ -40,7 +40,42 @@ export interface SynthContext<Args, Data> extends Context<Args, Data> {
 	kubeconfig: string | null;
 }
 
-export interface Config<Arguments extends ArgTypes, Data, ParentArguments extends ArgTypes = {}> {
+/**
+ * The configuration for `cdk8sLocal`: the common options, plus one kind of local cluster (`k3d`, the default, or
+ * `talos`, but not both).
+ */
+export type Config<Arguments extends ArgTypes, Data, ParentArguments extends ArgTypes = {}> = BaseConfig<
+	Arguments,
+	Data,
+	ParentArguments
+> &
+	ClusterConfig<Arguments, Data, ParentArguments>;
+
+/** A value, or a function of the command's context returning one. */
+type ContextThunk<T, Arguments extends ArgTypes, Data, ParentArguments extends ArgTypes> =
+	| T
+	| ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<T>);
+
+/** The kind of local cluster: k3d (the default) or Talos in Docker. Setting both is a type error. */
+export type ClusterConfig<Arguments extends ArgTypes, Data, ParentArguments extends ArgTypes = {}> =
+	| {
+			/**
+			 * k3d configuration.
+			 */
+			k3d?: ContextThunk<K3dConfig, Arguments, Data, ParentArguments>;
+			talos?: never;
+	  }
+	| {
+			k3d?: never;
+			/**
+			 * Run the local cluster as Talos Linux in Docker (`talosctl cluster create docker`) instead of k3d, e.g. to
+			 * mirror a real Talos cluster. Requires `talosctl` instead of `k3d`.
+			 */
+			talos: ContextThunk<TalosConfig, Arguments, Data, ParentArguments>;
+	  };
+
+/** The options common to every kind of local cluster. */
+export interface BaseConfig<Arguments extends ArgTypes, Data, ParentArguments extends ArgTypes = {}> {
 	/**
 	 * `cmd-ts` argument definitions for the CLI. This will be merged with the default arguments provided by `cdk8s-local`,
 	 * and passed to your hooks and synth function.
@@ -68,10 +103,10 @@ export interface Config<Arguments extends ArgTypes, Data, ParentArguments extend
 	};
 
 	/**
-	 * The name of the k3d cluster to create/use.
+	 * The name of the cluster to create/use.
 	 *
 	 * This is used during cluster creation and when checking for an existing cluster,
-	 * so it is specified separately from the other k3d configuration.
+	 * so it is specified separately from the other cluster configuration.
 	 * You can still dynamically generate it if you want.
 	 *
 	 * @default "cdk8s-local"
@@ -79,19 +114,6 @@ export interface Config<Arguments extends ArgTypes, Data, ParentArguments extend
 	clusterName?:
 		| string
 		| ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<string>);
-	/**
-	 * k3d configuration. Ignored when `talos` is set.
-	 */
-	k3d?: K3dConfig | ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<K3dConfig>);
-
-	/**
-	 * Run the local cluster as Talos Linux in Docker (`talosctl cluster create docker`) instead of k3d, e.g. to mirror
-	 * a real Talos cluster. Requires `talosctl` instead of `k3d`.
-	 */
-	talos?:
-		| TalosConfig
-		| ((ctx: Context<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<TalosConfig>);
-
 	/**
 	 * Programs used under the hood by your CDK8s app which must be installed for the CLI to work.
 	 * This is in addition to the default required programs used by `cdk8s-local`.

@@ -88,6 +88,7 @@ await cdk8sLocal({
 ```
 
 - It needs `talosctl` instead of `k3d`.
+- `talos` and `k3d` are mutually exclusive: setting both is a type error.
 - Talos's Docker provisioner creates one control plane node, plus `workers`, and only publishes ports on the control plane node.
 - **A local registry is created by default** (`<cluster>-registry`). The nodes get a `RegistryMirrorConfig` from its push address (`localhost:<port>`) to it, so images pushed there by kbld can be pulled by the same name.
 - **The cluster's `talosconfig` and `kubeconfig` are written to `~/.talos/clusters/<cluster>/`** (`stateDir`), never to your default ones, and the kubeconfig points at the API server's port published on 127.0.0.1. Your synth function gets the path as `kubeconfig` and the context (`admin@<cluster>`) as `kubeContext`.

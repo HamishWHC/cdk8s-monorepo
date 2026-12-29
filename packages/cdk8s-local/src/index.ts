@@ -80,6 +80,10 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 		},
 		handler: async (args) => {
 			const startupCtx = { args, command: "local" as const };
+			// The types forbid both; this catches untyped callers.
+			if (config.k3d !== undefined && config.talos !== undefined) {
+				throw new Error("cdk8s-local: set `k3d` or `talos`, not both.");
+			}
 			const provider = config.talos === undefined ? ("k3d" as const) : ("talos" as const);
 			const additionalRequirements = (await resolveThunk(config.requirements, startupCtx)) ?? [];
 			await checkRequirements([
