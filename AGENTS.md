@@ -29,7 +29,7 @@ Things you must know that aren't obvious from the code.
 
 ## Homelab app
 
-- **Install third-party charts with the `HelmRelease` construct** (Flux's helm-controller), never cdk8s's `Helm`. Each chart includes its own CRDs as an `Include`; Helm doesn't install them. See `apps/homelab/docs/helm-charts.md`.
+- **Install third-party charts with the `HelmRelease` construct** (Flux's helm-controller), never cdk8s's `Helm`. CRDs come with the component they belong to, in its own chart, not from a separate CRD-syncing construct. See `apps/homelab/docs/helm-charts.md`.
 
 ## Generated code
 
