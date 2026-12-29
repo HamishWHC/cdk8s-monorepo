@@ -2,10 +2,12 @@ import { Chart, Duration, type ChartProps } from "cdk8s";
 import { Deployment, Probe, Protocol, Service } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
 import { HTTPGateway } from "../../constructs/http-gateway";
+import { SSOGate } from "../../constructs/sso-gate";
 import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
 import { containerDefaults } from "../../utils/container-defaults";
 import { makeHostname } from "../../utils/hostnames";
 import { workloadDefaults } from "../../utils/pod-defaults";
+import { getCoreCharts } from "..";
 import { addNamespace } from "../system/namespaces";
 
 export class DebugChart extends Chart {
@@ -13,6 +15,7 @@ export class DebugChart extends Chart {
 	gateway: HTTPGateway;
 	service: Service;
 	route: HttpRoute;
+	sso: SSOGate;
 
 	constructor(scope: Construct, id: string, props?: ChartProps) {
 		super(scope, id, props);
@@ -53,15 +56,21 @@ export class DebugChart extends Chart {
 			ports: [{ port: 80, targetPort: 80 }],
 		});
 
-		this.gateway = new HTTPGateway(this, "gateway", {
-			hostnames: [makeHostname(this, "debug", "main")],
-		});
+		const hostname = makeHostname(this, "debug", "main");
+		this.gateway = new HTTPGateway(this, "gateway", { hostnames: [hostname] });
 
 		this.route = new HttpRoute(this, "route", {
 			spec: {
 				parentRefs: this.gateway.refs.https,
 				rules: [{ backendRefs: [{ name: this.service.name, port: 80 }] }],
 			},
+		});
+
+		this.sso = new SSOGate(this, "sso", {
+			route: this.route,
+			hostname,
+			displayName: "Debug",
+			allowedGroups: [getCoreCharts(this).pocketId.groups.family],
 		});
 	}
 }
