@@ -21,6 +21,8 @@ export interface OIDCClientProps {
 	public?: boolean;
 	/** @default true */
 	pkce?: boolean;
+	/** Every client is one of my own apps, so there's nothing to consent to. @default true */
+	skipConsent?: boolean;
 	/** Where the "apps" page in Pocket ID links to. */
 	launchUrl?: string;
 	/** A [dashboard icon](https://dashboardicons.com) name for the client's logo. @default no logo */
@@ -70,6 +72,7 @@ export class OIDCClient extends Construct {
 				allowedUserGroups: [...groups].map((group) => ({ name: group.group.name, namespace: group.namespace })),
 				isPublic: props.public ?? false,
 				pkceEnabled: props.pkce ?? true,
+				skipConsent: props.skipConsent ?? true,
 				launchUrl: props.launchUrl,
 				logo: props.logoName ? { nameOverride: props.logoName } : { autoGenerate: false },
 				secret: {
