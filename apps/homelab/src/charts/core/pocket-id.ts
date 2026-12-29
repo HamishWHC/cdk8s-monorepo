@@ -4,7 +4,7 @@ import { GeneratedSecret } from "../../constructs/generated-secret";
 import { HTTPGateway } from "../../constructs/http-gateway";
 import { IdPGroup } from "../../constructs/idp-group";
 import { PostgresCluster } from "../../constructs/postgres-cluster";
-import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
+import { HttpRoute, ReferenceGrant } from "../../imports/gateway.networking.k8s.io";
 import { PocketIdInstance, PocketIdUser } from "../../imports/pocketid.internal";
 import { getConfig } from "../../schema/config";
 import { makeHostname } from "../../utils/hostnames";
@@ -37,6 +37,8 @@ export class PocketIDChart extends Chart {
 	/** Allowed into every client. Pocket ID admins aren't a group, so admins are in this one too. */
 	admins: IdPGroup;
 	groups: BaseGroups;
+	/** Lets Envoy Gateway policies in other namespaces use Pocket ID's Service, one per namespace. */
+	private serviceGrants = new Map<string, ReferenceGrant>();
 
 	constructor(scope: Construct, id: string, props: NamespacedChartProps) {
 		super(scope, id, props);
@@ -95,5 +97,24 @@ export class PocketIDChart extends Chart {
 			}),
 			friends: new IdPGroup(this, "friends", { name: "friends", displayName: "Friends" }),
 		};
+	}
+
+	/**
+	 * Pocket ID's Service, for an Envoy Gateway `SecurityPolicy` in `namespace` to reach it without the gateway.
+	 */
+	serviceRefFrom(namespace: string) {
+		if (namespace !== this.namespace && !this.serviceGrants.has(namespace)) {
+			this.serviceGrants.set(
+				namespace,
+				new ReferenceGrant(this, `service-grant-${namespace}`, {
+					metadata: { name: `pocket-id-from-${namespace}` },
+					spec: {
+						from: [{ group: "gateway.envoyproxy.io", kind: "SecurityPolicy", namespace }],
+						to: [{ group: "", kind: "Service", name: this.instance.name }],
+					},
+				}),
+			);
+		}
+		return { name: this.instance.name, namespace: this.namespace, port: PORT };
 	}
 }
