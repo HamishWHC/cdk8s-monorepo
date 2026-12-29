@@ -35,7 +35,7 @@ export function labelNamespace(scope: Construct, key: string, value: string) {
 	if (!ctx.chart) {
 		throw new Error("`NamespacesChart` has not been setup for this construct tree.");
 	}
-	const name = Chart.of(scope).namespace ?? ctx.defaultNamespaceName ?? "default";
+	const name = namespaceOf(scope);
 	const namespace = ctx.chart.namespaces[name];
 	if (!namespace) {
 		throw new Error(
@@ -48,6 +48,11 @@ export function labelNamespace(scope: Construct, key: string, value: string) {
 export function getDefaultNamespaceName(scope: Construct) {
 	const ctx = NamespacesChartContext.get(scope);
 	return ctx.defaultNamespaceName;
+}
+
+/** The namespace a construct's resources land in: its chart's, or the default one, as `addNamespace` does. */
+export function namespaceOf(scope: Construct): string {
+	return Chart.of(scope).namespace ?? getDefaultNamespaceName(scope) ?? "default";
 }
 
 export class NamespacesChart extends Chart {

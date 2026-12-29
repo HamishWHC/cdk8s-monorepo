@@ -1,6 +1,5 @@
-import { Chart } from "cdk8s";
 import { Construct } from "constructs";
-import { getDefaultNamespaceName } from "../charts/system/namespaces";
+import { namespaceOf } from "../charts/system/namespaces";
 import { PocketIdUserGroup } from "../imports/pocketid.internal";
 
 export interface IdPGroupProps {
@@ -26,7 +25,7 @@ export class IdPGroup extends Construct {
 	constructor(scope: Construct, id: string, props: IdPGroupProps) {
 		super(scope, id);
 		this.name = props.name;
-		this.namespace = Chart.of(this).namespace ?? getDefaultNamespaceName(this) ?? "default";
+		this.namespace = namespaceOf(this);
 		this.inherits = props.inherits ?? [];
 
 		this.group = new PocketIdUserGroup(this, "default", {
