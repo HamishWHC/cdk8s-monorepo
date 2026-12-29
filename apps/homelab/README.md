@@ -14,6 +14,7 @@ just talos-diff rigil
 - [docs/helm-charts.md](docs/helm-charts.md): how third-party charts are installed (Flux's helm-controller) and ordered.
 - [docs/secrets.md](docs/secrets.md): where secrets live.
 - [docs/postgres.md](docs/postgres.md): databases (CloudNativePG and `PostgresCluster`) and their backups.
+- [docs/identity.md](docs/identity.md): sign-in (Pocket ID), groups, `OIDCClient` and `SSOGate`.
 - Plans for what's next are in the repo's [plans/](../../plans/README.md).
 
 Tools: the repo's `flake.nix` dev shell (`nix develop`) has them all, with `talosctl` pinned to the version in `talos/cluster.yaml`. Docker comes separately.
