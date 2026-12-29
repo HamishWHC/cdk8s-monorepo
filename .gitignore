@@ -35,3 +35,6 @@ Thumbs.db
 
 # Local plans and notes
 _scratch/
+
+# direnv (.envrc uses the flake)
+.direnv/

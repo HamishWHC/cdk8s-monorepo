@@ -1,0 +1,60 @@
+# The real nodes (Dell R730s, two 512 GB SATA SSDs each, PERC in HBA mode). The disk layout is explained in
+# docs/talos.md#disks. The installer image is added by render.sh from schematic.yaml.
+
+# Install to one of the two SSDs (whichever matches first; pin it by serial in nodes/<name>.yaml if it matters).
+# Not by transport: disks behind the PERC can report SAS or SATA. The size range skips USB sticks and the iDRAC's virtual media.
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  diskSelector:
+    match: '!disk.rotational && !disk.readonly && disk.transport != "usb" && disk.size >= 400u * GB && disk.size <= 600u * GB'
+  wipe: true
+---
+# EPHEMERAL (/var: container images, etcd, logs, emptyDirs) gets a fixed share of the system disk instead of all of it.
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+provisioning:
+  minSize: 64GiB
+  maxSize: 100GiB
+  grow: false
+---
+# The rest of the system disk: node-local volumes (OpenEBS LocalPV hostpath, storage class `local-path`), for things
+# that replicate themselves (CloudNativePG, etc.) or can be lost. A directory on the local cluster (local.yaml).
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: local-hostpath
+provisioning:
+  diskSelector:
+    match: system_disk
+  minSize: 100GiB
+  grow: true
+filesystem:
+  type: xfs
+---
+# The whole second disk: replicated storage (Longhorn, storage class `replicated`), including VM disks.
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: longhorn
+volumeType: disk
+provisioning:
+  diskSelector:
+    match: '!system_disk && !disk.rotational && !disk.readonly && disk.transport != "usb" && disk.size >= 400u * GB'
+filesystem:
+  type: xfs
+---
+# The Kubernetes API's VIP (cluster.yaml's `vip`), on each node's LAN link (`lan`, below).
+apiVersion: v1alpha1
+kind: Layer2VIPConfig
+name: 192.168.2.10
+link: lan
+---
+# The NIC port cabled to the Homelab VLAN, by where it's attached (its PCI address), which is the same on all three
+# identical R730s, unlike a MAC. Read it from one node in maintenance mode: `talosctl get links --insecure --nodes <ip>
+# -o yaml` (`busPath`). `link.driver`, `link.vendor_id`/`product_id` and `link.alt_names` (e.g. "eno1") also work.
+# TODO: the real bus path.
+apiVersion: v1alpha1
+kind: LinkAliasConfig
+name: lan
+selector:
+  match: link.bus_path == "0000:01:00.0"

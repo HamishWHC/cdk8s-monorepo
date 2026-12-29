@@ -1,0 +1,13 @@
+# The Image Factory schematic for the R730s: `just talos-schematic` uploads it and prints the schematic ID, which
+# goes in the installer image (patches/metal.yaml) and the ISO URL. Changing it means a `just talos-upgrade`.
+customization:
+  systemExtensions:
+    officialExtensions:
+      # Xeon E5 v3/v4 microcode.
+      - siderolabs/intel-ucode
+      # Firmware for Broadcom NetXtreme II NICs (bnx2/bnx2x), which some R730 network daughter cards are. Harmless
+      # otherwise; drop it once `talosctl get links` shows the NICs use another driver (e.g. tg3, ixgbe, igb).
+      - siderolabs/bnx2-bnx2x
+      # Longhorn (see docs/talos.md#disks): iSCSI for its v1 engine, and nsenter/fstrim from util-linux.
+      - siderolabs/iscsi-tools
+      - siderolabs/util-linux-tools

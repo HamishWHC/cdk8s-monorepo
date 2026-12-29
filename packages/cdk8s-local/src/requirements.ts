@@ -5,9 +5,12 @@ export const CommonRequirements = {
 	HELM: { name: "helm", url: "https://helm.sh/docs/intro/install/" },
 };
 
+export const K3D_REQUIREMENTS = [{ name: "k3d", url: "https://k3d.io/stable/#releases" }];
+export const TALOS_REQUIREMENTS = [
+	{ name: "talosctl", url: "https://docs.siderolabs.com/talos/latest/getting-started/talosctl" },
+];
+
 export const DEFAULT_REQUIREMENTS = [
-	// Local dev.
-	{ name: "k3d", url: "https://k3d.io/stable/#releases" },
 	// Image building.
 	{ name: "kbld", url: "https://carvel.dev/kbld/" },
 	{

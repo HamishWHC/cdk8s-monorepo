@@ -2,6 +2,30 @@
 
 Things you must know that aren't obvious from the code.
 
+## Documentation
+
+- **Docs describe the current state only, one file per subject.** Library internals and contributing are in `docs/development/`. The homelab's are in `apps/homelab/docs/`, written in the owner's voice ("my cluster"), since it's a personal setup.
+- **Plans** for future or in-progress work go in `plans/` (versioned; header convention and index in `plans/README.md`). Delete a plan when it's completed or cancelled; anything still worth knowing goes into the docs or the code. `_scratch/` (gitignored) is for session-local notes.
+
+## Safety (homelab)
+
+- **The real cluster is the user's live homelab.** Never run anything that changes it without an explicit request for that run. That includes `just talos-install`, `talos-apply`, `talos-upgrade`, `talos-bootstrap` and `deploy`, and any `talosctl`, `kubectl` or `kapp` write against it. Read-only is fine without asking: `just talos-diff`, `talos-health`, `talosctl get`, `kubectl get`, `kapp inspect`.
+- **Test against the local cluster** (`just local`: Talos in Docker, see `apps/homelab/docs/talos.md`). The user dislikes VM-based tooling: keep local and test setups Docker-only (not talosctl's QEMU provisioner).
+- **Never commit or keep plaintext secrets.** Rendered machine configs contain the whole Talos secrets bundle: render into a temporary directory and delete it. Nothing the cdk8s app synthesises may contain a secret (`dist/` is plain files). See `apps/homelab/docs/secrets.md`.
+- **Never change the user's current kubectl or talosctl context.** Target clusters explicitly (`--kubeconfig`/`--context`, `--talosconfig`), as cdk8s-local does: several local clusters (one per worktree) may exist at once.
+
+## Talos (homelab)
+
+- **Versions are pinned in `apps/homelab/talos/cluster.yaml`**, which the local cluster reads too. `talosctl` must be the same version (`render.sh` checks): bump it in the root `flake.nix` (the dev shell, which has every tool) alongside. Kubernetes stays at the newest minor KubeVirt is tested on, not Talos's default.
+- **Machine config is multi-document** (Talos 1.15+): patch the documents (`KubeProxyConfig`, `UserVolumeConfig`, …), not the legacy `machine:`/`cluster:` sections. Validate patches with `talosctl machineconfig patch` + `talosctl validate`. Control-plane-only documents go in `patches/controlplane.yaml`: `--config-patch` also patches worker configs, and the local cluster has workers.
+
+## Working with the user
+
+- **Architecture changes:** write or update a plan first, and let the user review it before implementing.
+- **Ask when something is genuinely unclear.** Otherwise pick the sensible default and say so.
+- **Breaking commits are fine on branches; keep `main` working** (`pnpm check` passes, the homelab synthesises).
+- **Stack preferences:** infrastructure as real code, not Terraform; Node only; latest stable pnpm; Docker over VMs for anything local.
+
 ## Generated code
 
 - **`apps/homelab/src/imports/` is generated** by `cdk8s import` (`pnpm --filter homelab import`, from `cdk8s.yaml`). Never edit it. It uses `enum`s and value imports of types, which is why homelab runs under tsx and turns off `verbatimModuleSyntax`.

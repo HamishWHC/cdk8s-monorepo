@@ -1,0 +1,6 @@
+# The local cluster (Talos in Docker) only: it has no disks, so the volumes the real nodes keep on disk (metal.yaml)
+# are directories here, at the same paths.
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: local-hostpath
+volumeType: directory

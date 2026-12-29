@@ -1,0 +1,5 @@
+# toliman only. The node's name and address are in cluster.yaml.
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: toliman

@@ -1,6 +1,6 @@
 # cdk8s-local
 
-**TLDR: A function to wrap your cdk8s app with a CLI interface that enables quick deploying to a local k3d cluster.**
+**TLDR: A function to wrap your cdk8s app with a CLI interface that enables quick deploying to a local k3d (or Talos-in-Docker) cluster.**
 
 Whenever I use cdk8s, I find myself writing a simple CLI tool that synthesises my app, builds the container images and deploys it to a local k3d cluster, so I can test my changes quickly. So this package provides a function to do just that, with minimal boilerplate.
 
@@ -65,6 +65,34 @@ node local.ts --some-custom-arg value
 ```
 
 > The wrapper depends on some CLI tools being available on your PATH, primarily `k3d`, `kapp`, `kbld` (even if you don't use `cdk8s-kbld2` or the image build step, sorry), `kubectl` and `docker`. The wrapper will check for these and throw an error if they are not found.
+
+## Talos in Docker
+
+Instead of k3d, the local cluster can be [Talos Linux](https://www.talos.dev) in Docker (`talosctl cluster create docker`), so it can mirror a real Talos cluster: give the same Talos and Kubernetes versions, and the machine config patches that apply in Docker.
+
+```ts
+await cdk8sLocal({
+	async synth({ registry }) {
+		/* ... */
+	},
+	talos: {
+		image: "ghcr.io/siderolabs/talos:v1.15.0",
+		kubernetesVersion: "1.37.4",
+		workers: 2,
+		// Files or YAML strings; multi-document patches are fine.
+		configPatches: ["talos/patches/local.yaml"],
+		configPatchesControlPlanes: ["talos/patches/controlplane.yaml"],
+		ports: [{ hostPort: 7080, containerPort: 80 }],
+	},
+});
+```
+
+- It needs `talosctl` instead of `k3d`.
+- `talos` and `k3d` are mutually exclusive: setting both is a type error.
+- Talos's Docker provisioner creates one control plane node, plus `workers`, and only publishes ports on the control plane node.
+- **A local registry is created by default** (`<cluster>-registry`). The nodes get a `RegistryMirrorConfig` from its push address (`localhost:<port>`) to it, so images pushed there by kbld can be pulled by the same name.
+- **The cluster's `talosconfig` and `kubeconfig` are written to `~/.talos/clusters/<cluster>/`** (`stateDir`), never to your default ones, and the kubeconfig points at the API server's port published on 127.0.0.1. Your synth function gets the path as `kubeconfig` and the context (`admin@<cluster>`) as `kubeContext`.
+- Talos has no CNI-specific setup like `configureCilium`. To run Cilium, disable Flannel and kube-proxy with a control plane patch, and install Cilium with Talos's values (`k8sServiceHost: localhost`, `k8sServicePort: 7445`).
 
 ## cdk8s-kbld2 Integration
 

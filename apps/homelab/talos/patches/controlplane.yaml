@@ -1,0 +1,21 @@
+# Control plane nodes (on the real cluster, every node), real and local (src/cli.ts). These documents are only allowed
+# on control plane nodes, so they can't go in a patch for every node.
+
+# Cilium is the CNI and replaces kube-proxy (src/charts/system/cilium.ts).
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false
+---
+# Every node runs workloads, and can hold LoadBalancer addresses.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  node-role.kubernetes.io/control-plane:
+    $patch: delete
+labels:
+  node.kubernetes.io/exclude-from-external-load-balancers:
+    $patch: delete

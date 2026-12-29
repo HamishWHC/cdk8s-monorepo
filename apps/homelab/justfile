@@ -1,0 +1,212 @@
+# Tasks for the homelab: the cdk8s app, the local cluster, and the real Talos cluster. `just` lists them.
+# docs/talos.md explains the Talos side; recipes that change the real cluster ask before they do.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# The real cluster's credentials, written by `just talos-config` and `just kubeconfig` (gitignored).
+export TALOSCONFIG := justfile_directory() / ".talos/talosconfig"
+export KUBECONFIG := justfile_directory() / ".talos/kubeconfig"
+
+cluster := "talos/cluster.yaml"
+# One local cluster per git worktree (homelab-dev for the main checkout); src/cli.ts uses the same script.
+local_cluster := `scripts/local-cluster-name.sh`
+local_state := env("HOME") / ".talos/clusters" / local_cluster
+
+[private]
+default:
+    @just --list
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The cdk8s app
+
+# Type-check the app.
+[group("app")]
+check:
+    pnpm typecheck
+
+# Synthesise the manifests for an environment into dist/ (no image builds).
+[group("app")]
+synth env="prod":
+    pnpm cli synth --env {{ env }} --no-build
+
+# Regenerate the imported CRD types in src/imports (from cdk8s.yaml).
+[group("app")]
+import:
+    pnpm import
+
+# Show what deploying to the real cluster would change, then ask before deploying (synth, build and push images, kapp).
+[group("app")]
+deploy env="prod":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    manifests="$(mktemp -t homelab-manifests.XXXXXX)"
+    trap 'rm -f "$manifests"' EXIT
+    pnpm --silent cli synth --env {{ env }} >"$manifests"
+    kapp deploy --app homelab --file "$manifests" --diff-changes
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The local cluster: Talos in Docker, with the real cluster's versions and patches (src/cli.ts)
+
+# Create the local cluster if needed, then synth, build and deploy to it. Pass e.g. --recreate or --synth.
+[group("local")]
+local *args:
+    pnpm cli local {{ args }}
+
+# Delete the local cluster and its registry.
+[group("local")]
+local-destroy:
+    talosctl cluster destroy --force --name {{ local_cluster }}
+    for id in $(docker ps -aq --filter label=cdk8s-local.talos.cluster={{ local_cluster }}); do docker rm -f "$id"; done
+    docker network rm {{ local_cluster }} 2>/dev/null || true
+    rm -rf "{{ local_state }}"
+
+# kubectl against the local cluster, e.g. `just local-kubectl get pods -A`.
+[group("local")]
+local-kubectl *args:
+    kubectl --kubeconfig "{{ local_state }}/kubeconfig" --context admin@{{ local_cluster }} {{ args }}
+
+# talosctl against the local cluster's control plane node, e.g. `just local-talosctl get volumestatus`.
+[group("local")]
+local-talosctl *args:
+    talosctl --talosconfig "{{ local_state }}/talosconfig" --nodes "$(docker inspect --format '{{{{range .NetworkSettings.Networks}}{{{{.IPAddress}}{{{{end}}' {{ local_cluster }}-controlplane-1)" {{ args }}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The real Talos cluster
+
+# Print the Image Factory schematic ID, and the ISO and installer image to use.
+[group("talos")]
+talos-schematic:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version="$(yq -r .talos.version {{ cluster }})"
+    id="$(curl -fsS -X POST --data-binary @talos/schematic.yaml https://factory.talos.dev/schematics | jq -r .id)"
+    echo "schematic: $id"
+    echo "ISO:       https://factory.talos.dev/image/$id/$version/metal-amd64.iso"
+    echo "installer: factory.talos.dev/metal-installer/$id:$version"
+
+# Generate the cluster's secrets bundle (CAs, tokens), encrypted with sops. Once per cluster: it refuses to overwrite.
+[group("talos")]
+talos-gen-secrets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -e talos/secrets.sops.yaml ]]; then
+        echo "talos/secrets.sops.yaml exists; delete it first to start a new cluster (this invalidates the old one)." >&2
+        exit 1
+    fi
+    plain="$(mktemp -t talos-secrets.XXXXXX)"
+    trap 'rm -f "$plain"' EXIT
+    talosctl gen secrets --force --output-file "$plain" --talos-version "$(yq -r .talos.version {{ cluster }})"
+    sops encrypt --filename-override talos/secrets.sops.yaml --input-type yaml --output-type yaml "$plain" >talos/secrets.sops.yaml
+    echo "Wrote talos/secrets.sops.yaml. Commit it."
+
+# Write the talosconfig for the real cluster to .talos/talosconfig (from the secrets bundle).
+[group("talos")]
+talos-config:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$(mktemp -d -t talos-render.XXXXXX)"
+    trap 'rm -rf "$out"' EXIT
+    talos/render.sh "$out"
+    mkdir -p .talos
+    install -m 600 "$out/talosconfig" "$TALOSCONFIG"
+    echo "Wrote $TALOSCONFIG."
+
+# Install a node booted from the ISO (maintenance mode). The first apply has no TLS, so do it on a trusted network.
+[confirm("Install Talos on this node? Its disks are wiped.")]
+[group("talos")]
+talos-install node:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ip="$(just _node-ip {{ node }})"
+    out="$(mktemp -d -t talos-render.XXXXXX)"
+    trap 'rm -rf "$out"' EXIT
+    talos/render.sh "$out"
+    talosctl apply-config --insecure --nodes "$ip" --file "$out/{{ node }}.yaml"
+
+# Bootstrap etcd on the first node. Once per cluster, after `talos-install` of every node.
+[confirm("Bootstrap the cluster? Only ever do this once.")]
+[group("talos")]
+talos-bootstrap:
+    talosctl bootstrap --nodes "$(yq -r '.nodes[0].ip' {{ cluster }})"
+
+# Show what applying the current config to a node would change.
+[group("talos")]
+talos-diff node:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ip="$(just _node-ip {{ node }})"
+    out="$(mktemp -d -t talos-render.XXXXXX)"
+    trap 'rm -rf "$out"' EXIT
+    talos/render.sh "$out"
+    talosctl apply-config --nodes "$ip" --file "$out/{{ node }}.yaml" --dry-run
+
+# Show the diff, then ask before applying the current config to a node. `mode` is talosctl's (auto, no-reboot, try, ...).
+[group("talos")]
+talos-apply node mode="auto":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ip="$(just _node-ip {{ node }})"
+    out="$(mktemp -d -t talos-render.XXXXXX)"
+    trap 'rm -rf "$out"' EXIT
+    talos/render.sh "$out"
+    talosctl apply-config --nodes "$ip" --file "$out/{{ node }}.yaml" --dry-run
+    read -rp "Apply this to {{ node }} ($ip) with mode {{ mode }}? [y/N] " answer
+    [[ "$answer" == [yY] ]] || exit 1
+    talosctl apply-config --nodes "$ip" --file "$out/{{ node }}.yaml" --mode {{ mode }}
+
+# Apply the current config to every node, one at a time, waiting for the cluster to be healthy in between.
+[group("talos")]
+talos-apply-all mode="auto":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for node in $(yq -r '.nodes[].name' {{ cluster }}); do
+        just talos-apply "$node" {{ mode }}
+        just talos-health
+    done
+
+# Upgrade a node to cluster.yaml's Talos version and schematic.yaml's extensions. One node at a time.
+[confirm("Upgrade this node? It reboots.")]
+[group("talos")]
+talos-upgrade node:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ip="$(just _node-ip {{ node }})"
+    version="$(yq -r .talos.version {{ cluster }})"
+    id="$(curl -fsS -X POST --data-binary @talos/schematic.yaml https://factory.talos.dev/schematics | jq -r .id)"
+    talosctl upgrade --nodes "$ip" --image "factory.talos.dev/metal-installer/$id:$version"
+
+# Upgrade Kubernetes to cluster.yaml's version (talosctl rolls it out node by node).
+[confirm("Upgrade Kubernetes across the cluster?")]
+[group("talos")]
+talos-upgrade-k8s:
+    talosctl upgrade-k8s --nodes "$(yq -r '.nodes[0].ip' {{ cluster }})" --to "$(yq -r .kubernetes.version {{ cluster }})"
+
+# Check the cluster's health (etcd, control plane, nodes).
+[group("talos")]
+talos-health:
+    talosctl health --nodes "$(yq -r '.nodes[0].ip' {{ cluster }})"
+
+# Open the Talos dashboard for a node.
+[group("talos")]
+talos-dashboard node:
+    talosctl dashboard --nodes "$(just _node-ip {{ node }})"
+
+# Write the kubeconfig for the real cluster to .talos/kubeconfig.
+[group("talos")]
+kubeconfig:
+    mkdir -p .talos
+    talosctl kubeconfig "$KUBECONFIG" --nodes "$(yq -r '.nodes[0].ip' {{ cluster }})" --merge=false --force
+
+# Save an etcd snapshot to .talos/backups/.
+[group("talos")]
+etcd-snapshot:
+    mkdir -p .talos/backups
+    talosctl etcd snapshot ".talos/backups/etcd-$(date -u +%Y%m%dT%H%M%SZ).db" --nodes "$(yq -r '.nodes[0].ip' {{ cluster }})"
+
+[private]
+_node-ip node:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ip="$(yq -r '.nodes[] | select(.name == "{{ node }}") | .ip' {{ cluster }})"
+    [[ -n "$ip" && "$ip" != null ]] || { echo "No node {{ node }} in {{ cluster }}." >&2; exit 1; }
+    echo "$ip"

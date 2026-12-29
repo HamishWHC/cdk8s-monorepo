@@ -13,9 +13,24 @@ import path from "node:path";
 import type { Config } from "./config";
 import { defaultArgs, type DefaultArgs } from "./default-args";
 import { getK3dNodes } from "./get-k3d-nodes";
-import { getRegistry } from "./get-registry";
+import { getRegistry, type RegistryInfo } from "./get-registry";
 import { resolveK3dConfig, type K3dConfigResolution } from "./k3d-config";
-import { checkRequirements, CommonRequirements, DEFAULT_REQUIREMENTS } from "./requirements";
+import {
+	checkRequirements,
+	CommonRequirements,
+	DEFAULT_REQUIREMENTS,
+	K3D_REQUIREMENTS,
+	TALOS_REQUIREMENTS,
+} from "./requirements";
+import {
+	createTalosCluster,
+	deleteTalosCluster,
+	getTalosRegistry,
+	planTalosRegistry,
+	talosCluster,
+	talosClusterExists,
+	type TalosConfig,
+} from "./talos";
 
 type ManifestSource = { type: "directory"; path: string } | { type: "buffer"; buffer: Uint8Array };
 
@@ -33,6 +48,7 @@ export type {
 	Port,
 } from "./k3d-config";
 export type { RegistryInfo } from "./get-registry";
+export type { TalosCluster, TalosConfig, TalosPort } from "./talos";
 export { isPortFree } from "./free-port";
 export { getK3dNodes, type K3dNode } from "./get-k3d-nodes";
 export type { Config, DefaultArgs };
@@ -64,8 +80,17 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 		},
 		handler: async (args) => {
 			const startupCtx = { args, command: "local" as const };
+			// The types forbid both; this catches untyped callers.
+			if (config.k3d !== undefined && config.talos !== undefined) {
+				throw new Error("cdk8s-local: set `k3d` or `talos`, not both.");
+			}
+			const provider = config.talos === undefined ? ("k3d" as const) : ("talos" as const);
 			const additionalRequirements = (await resolveThunk(config.requirements, startupCtx)) ?? [];
-			await checkRequirements([...DEFAULT_REQUIREMENTS, ...additionalRequirements]);
+			await checkRequirements([
+				...(provider === "talos" ? TALOS_REQUIREMENTS : K3D_REQUIREMENTS),
+				...DEFAULT_REQUIREMENTS,
+				...additionalRequirements,
+			]);
 
 			const ctx = {
 				...startupCtx,
@@ -75,33 +100,50 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 
 			const clusterName = (await resolveThunk(config.clusterName, ctx)) ?? "cdk8s-local";
 
-			const clusterGetProc = await $({ reject: false })`k3d cluster get ${clusterName}`;
-			let create = true;
-			if (clusterGetProc.exitCode === 0) {
-				if (args.recreate) {
-					logger.info("Deleting existing k3d cluster...");
-					await $`k3d cluster delete ${clusterName}`;
+			const talosConfig: TalosConfig | undefined =
+				provider === "talos" ? await resolveThunk(config.talos, ctx) : undefined;
+
+			let exists: boolean;
+			if (provider === "talos") {
+				exists = await talosClusterExists(clusterName);
+			} else {
+				exists = (await $({ reject: false })`k3d cluster get ${clusterName}`).exitCode === 0;
+			}
+			if (exists && args.recreate) {
+				logger.info(`Deleting existing ${provider} cluster...`);
+				if (provider === "talos") {
+					await deleteTalosCluster(clusterName, talosConfig);
 				} else {
-					create = false;
+					await $`k3d cluster delete ${clusterName}`;
 				}
 			}
+			const create = !exists || args.recreate;
 
-			let registry = create ? null : await getRegistry(clusterName);
+			let registry: RegistryInfo | null = null;
 			let k3dConfigResolution: K3dConfigResolution | null = null;
-
-			if (create) {
+			if (provider === "talos") {
+				registry = create
+					? await planTalosRegistry(clusterName, talosConfig)
+					: await getTalosRegistry(clusterName);
+			} else if (create) {
 				const k3dConfig = await resolveThunk(config.k3d, ctx);
 				k3dConfigResolution = await resolveK3dConfig(clusterName, k3dConfig);
 				registry = k3dConfigResolution.registry;
+			} else {
+				registry = await getRegistry(clusterName);
 			}
 
-			const kubeContext = `k3d-${clusterName}`;
+			const talos = provider === "talos" ? talosCluster(clusterName, talosConfig) : null;
+			const kubeContext = talos?.kubeContext ?? `k3d-${clusterName}`;
+			const kubeconfig = talos?.kubeconfig ?? null;
 			const synthCtx = {
 				...ctx,
+				provider,
 				create,
 				registry,
 				clusterName,
 				kubeContext,
+				kubeconfig,
 			};
 			synthCtx.data = (await config.hooks?.preSynth?.(synthCtx)) ?? synthCtx.data;
 
@@ -116,6 +158,11 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 						path.relative(process.cwd(), app.outdir),
 				);
 				return undefined;
+			}
+
+			if (provider === "talos" && create) {
+				logger.info(`Creating Talos cluster (${clusterName})...`);
+				await createTalosCluster(clusterName, talosConfig, registry);
 			}
 
 			if (k3dConfigResolution) {
@@ -188,11 +235,17 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 
 			logger.info("Applying manifests to local cluster...");
 
-			// The cluster's context is never switched to (see `resolveK3dConfig`), so target it explicitly.
-			const contextCheck = await $({ reject: false })`kubectl config get-contexts ${kubeContext}`;
+			// The cluster's context is never switched to (see `resolveK3dConfig` and `createTalosCluster`), so target it
+			// explicitly.
+			const kubeconfigArgs = kubeconfig ? ["--kubeconfig", kubeconfig] : [];
+			const contextCheck = await $({
+				reject: false,
+			})`kubectl ${kubeconfigArgs} config get-contexts ${kubeContext}`;
 			if (contextCheck.exitCode !== 0) {
 				logger.fatal(
-					`kubectl context ${kubeContext} does not exist. Run \`k3d kubeconfig merge ${clusterName}\` or recreate the cluster.`,
+					provider === "talos"
+						? `kubectl context ${kubeContext} is missing from ${kubeconfig}. Recreate the cluster with --recreate.`
+						: `kubectl context ${kubeContext} does not exist. Run \`k3d kubeconfig merge ${clusterName}\` or recreate the cluster.`,
 				);
 				return 1;
 			}
@@ -203,7 +256,14 @@ export function cdk8sLocalCommand<Arguments extends ArgTypes, Data>(
 			// };
 			// const filter = `--diff-filter=${JSON.stringify(filterJson)}`;
 			try {
-				const commonArguments = ["-y", "-a", clusterName, "--kubeconfig-context", kubeContext];
+				const commonArguments = [
+					"-y",
+					"-a",
+					clusterName,
+					...(kubeconfig ? ["--kubeconfig", kubeconfig] : []),
+					"--kubeconfig-context",
+					kubeContext,
+				];
 				if (manifestSource.type === "directory") {
 					await $$`kapp deploy ${commonArguments} -f ${manifestSource.path}`;
 				} else {
