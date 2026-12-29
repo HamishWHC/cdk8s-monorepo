@@ -11,6 +11,9 @@ dns:
 acme:
   enable: true
   email: hamish@hamishwhc.com
+secrets:
+  onePassword:
+    vault: Homelab
 images:
   destination: registry.homelab.hamishwhc.com
 features:

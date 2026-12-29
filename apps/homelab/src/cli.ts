@@ -117,6 +117,8 @@ await cdk8sOpinionatedCli({
 						},
 						dns: { enable: false },
 						acme: { enable: false },
+						// Local clusters read their own vault, read-only (see docs/secrets.md).
+						secrets: { onePassword: { vault: "Homelab Dev" } },
 						images: {
 							...base.images,
 							destination: `${registry.name}:${registry.port}`,

@@ -7,6 +7,7 @@ import { CiliumChart } from "./cilium";
 import { CNPGChart } from "./cnpg";
 import { DNSOverridesChart } from "./dns-overrides";
 import { EnvoyGatewayChart } from "./envoy-gateway";
+import { ExternalSecretsChart } from "./external-secrets";
 import { FluxChart } from "./flux";
 import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
@@ -33,6 +34,8 @@ export class SystemChartsConstruct extends Construct {
 	envoyGateway: EnvoyGatewayChart;
 
 	cnpg: CNPGChart;
+
+	externalSecrets: ExternalSecretsChart;
 
 	constructor(scope: Construct, id: string, props: SystemChartsConstructProps) {
 		super(scope, id);
@@ -70,6 +73,8 @@ export class SystemChartsConstruct extends Construct {
 			...props.defaultChartProps,
 			namespace: "kube-system",
 		});
+
+		this.externalSecrets = new ExternalSecretsChart(this, "external-secrets", { ...props.defaultChartProps });
 	}
 
 	/**
@@ -79,5 +84,6 @@ export class SystemChartsConstruct extends Construct {
 	orderAfterReleases(root: IConstruct) {
 		after(this.certManager.release, root, (object) => object.apiGroup.endsWith("cert-manager.io"));
 		after(this.cnpg.release, root, (object) => object.apiGroup === "postgresql.cnpg.io");
+		after(this.externalSecrets.release, root, (object) => object.apiGroup.endsWith("external-secrets.io"));
 	}
 }
