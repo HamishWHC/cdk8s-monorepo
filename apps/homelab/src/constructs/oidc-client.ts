@@ -1,6 +1,7 @@
 import { Chart } from "cdk8s";
 import { Construct } from "constructs";
 import { getCoreCharts } from "../charts";
+import { namespaceOf } from "../charts/system/namespaces";
 import { PocketIdoidcClient } from "../imports/pocketid.internal";
 import type { IdPGroup } from "./idp-group";
 import { ExistingSecret, type SecretSource } from "./secret-source";
@@ -38,6 +39,8 @@ export class OIDCClient extends Construct {
 	readonly clientId: string;
 	readonly issuerUrl: string;
 	readonly discoveryUrl: string;
+	/** The groups that may sign in: admins, the allowed groups, and the groups they inherit from. */
+	readonly allowedGroupNames: string[];
 	client: PocketIdoidcClient;
 	credentials: SecretSource;
 
@@ -46,7 +49,7 @@ export class OIDCClient extends Construct {
 
 		const chart = Chart.of(this);
 		const pathInChart = this.node.scopes.slice(chart.node.scopes.length).map((construct) => construct.node.id);
-		this.clientId = props.clientId ?? [chart.namespace, ...pathInChart].filter(Boolean).join("-");
+		this.clientId = props.clientId ?? [namespaceOf(this), ...pathInChart].join("-");
 
 		const pocketId = getCoreCharts(this).pocketId;
 		this.issuerUrl = pocketId.url;
@@ -54,6 +57,7 @@ export class OIDCClient extends Construct {
 
 		// Pocket ID admits everyone to a client without groups, so the list always has at least admins.
 		const groups = new Set([pocketId.admins, ...props.allowedGroups.flatMap((group) => group.expanded)]);
+		this.allowedGroupNames = [...groups].map((group) => group.name);
 		const secretName = `${this.clientId}-oidc`;
 
 		this.client = new PocketIdoidcClient(this, "default", {
