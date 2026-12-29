@@ -13,6 +13,26 @@ To read or edit it: `sops talos/secrets.sops.yaml`.
 
 Adding a recipient means adding its age public key to `.sops.yaml`, then `sops updatekeys talos/secrets.sops.yaml`.
 
-## Everything else
+## App secrets: 1Password and External Secrets
 
-Not decided yet: see [plans/homelab-secrets.md](../../../plans/homelab-secrets.md). Until then, nothing the cdk8s app synthesises may contain a secret, because `dist/` is plain files.
+Everything else lives in 1Password (my Families account) and reaches the cluster through [External Secrets Operator](https://external-secrets.io) (ESO). cdk8s only synthesises references, so `dist/` never holds a secret value.
+
+- **Vaults.** The real cluster uses the `Homelab` vault, through a service account with read and write access to it alone. Local clusters use `Homelab Dev`, through a read-only service account. The config names the vault (`secrets.onePassword.vault`); `src/cli.ts` switches it for local clusters.
+- **The store.** `charts/system/external-secrets.ts` installs ESO (through Flux) and one `ClusterSecretStore`, `onepassword`, using ESO's 1Password SDK provider. It caches reads for an hour, since service accounts are rate-limited (about 1,000 reads a day on Families).
+- **Bootstrap.** The service account's token is the one secret placed by hand. `scripts/bootstrap-secrets.sh` reads it through [secretspec](https://secretspec.dev) (`secretspec.toml`, with my usual `onepassword` provider alias, so the repo holds no account details) and pipes it straight into the `external-secrets/onepassword-service-account` Secret. It does nothing if the Secret exists, unless `--force`.
+    - `just bootstrap-secrets` does the real cluster, once, before the first deploy. 1Password asks me to approve every read.
+    - `just local` does the local cluster before each deploy. The `Homelab Dev` token is cached in the keychain for a week, so it doesn't ask every time.
+- **Reloader** restarts workloads opted in with `reloadOnChange(workload)` when a Secret or ConfigMap they use changes (`charts/system/reloader.ts`).
+
+### Using secrets in charts
+
+Two constructs, both with `secretName`, `keyRef(key)` (for raw specs and CRDs) and `envValue(key)` (for cdk8s-plus containers):
+
+- **`OnePasswordSecret`**: values I keep in 1Password by hand, e.g. the Cloudflare API token. Props name the item and map Secret keys to its fields. Item titles can't contain `/`, since ESO resolves them as `op://<vault>/<item>/<field>`. The item must exist in both vaults for both environments to work.
+- **`GeneratedSecret`**: values nobody needs to know, e.g. database passwords. Each key gets its own `Password` generator; `static` adds fixed keys (e.g. a username) and `type` sets the Secret type.
+    - **Real cluster** (`secrets.onePassword.push`): the values are generated once into a staging Secret (`<name>-generated`) and pushed to 1Password with `updatePolicy: IfNotExists`, then the Secret is read back from 1Password. After a rebuild the generators make new values, the push is skipped because the item exists, and apps get the original values, which still match restored data.
+    - **Local clusters** don't push: the Secret comes straight from the generators, once. Any number of local clusters can run without writing to 1Password.
+
+A pushed item is a **Server** item in `Homelab`, titled `<namespace>/<name>`, tagged `homelab`, `generated` and `ns:<namespace>`, with one concealed field per key. Editing a field changes the cluster's value at the next refresh (24 hours, or sooner by forcing one). Deleting the item makes the next push create it with the current values.
+
+Refresh intervals are 24 hours. To apply a change sooner, force a refresh: `kubectl annotate externalsecret <name> force-sync=$(date +%s) --overwrite`.
