@@ -2,6 +2,7 @@ import { createContext } from "cdk-typed-context";
 import { type ChartProps } from "cdk8s";
 import { Construct } from "constructs";
 import { ImageBuilder, setupImageBuilderContext } from "../constructs/image-builder";
+import { SSOGate } from "../constructs/sso-gate";
 import { setupConfigContext, type Config } from "../schema/config";
 import { commonLabels } from "../utils/common-metadata";
 import { setupEnvironmentContext, type Environment } from "../utils/environment";
@@ -81,6 +82,17 @@ export class RootConstruct extends Construct {
 		this.system = new SystemChartsConstruct(this, "sys", { defaultChartProps });
 		this.core = new CoreChartsConstruct(this, "core", { defaultChartProps });
 		this.apps = new AppsChartsConstruct(this, "apps", { defaultChartProps });
+
+		// Longhorn's UI has no sign-in of its own, and Pocket ID only exists once the core charts do.
+		if (this.system.longhorn) {
+			new SSOGate(this.system.longhorn, "sso", {
+				route: this.system.longhorn.route,
+				hostname: this.system.longhorn.hostname,
+				displayName: "Longhorn",
+				logoName: "longhorn",
+				allowedGroups: [],
+			});
+		}
 
 		this.imageBuilder = new ImageBuilder(this, "kbld-config", defaultChartProps);
 

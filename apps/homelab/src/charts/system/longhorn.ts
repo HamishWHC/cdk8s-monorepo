@@ -25,6 +25,7 @@ export interface LonghornChartProps extends Omit<NamespacedChartProps, "namespac
 export class LonghornChart extends Chart {
 	release: HelmRelease;
 	storageClass: KubeStorageClass;
+	readonly hostname: string;
 	gateway: HTTPGateway;
 	route: HttpRoute;
 
@@ -67,8 +68,9 @@ export class LonghornChart extends Chart {
 			},
 		});
 
+		this.hostname = makeHostname(this, "longhorn", "main");
 		this.gateway = new HTTPGateway(this, "gateway", {
-			hostnames: [makeHostname(this, "longhorn", "main")],
+			hostnames: [this.hostname],
 			gatewayClasses: props.gatewayClasses,
 		});
 		this.route = new HttpRoute(this, "route", {
