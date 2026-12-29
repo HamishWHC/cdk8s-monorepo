@@ -26,3 +26,14 @@ export const secretStoreRef = {
 	kind: ExternalSecretSpecSecretStoreRefKind.CLUSTER_SECRET_STORE,
 	name: SECRET_STORE_NAME,
 };
+
+/** A Secret something else creates, such as an operator. */
+export class ExistingSecret<Key extends string = string> extends SecretSource<Key> {
+	constructor(
+		scope: Construct,
+		id: string,
+		readonly secretName: string,
+	) {
+		super(scope, id);
+	}
+}

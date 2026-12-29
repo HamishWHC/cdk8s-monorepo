@@ -33,6 +33,16 @@ export function getSystemCharts(scope: Construct): SystemChartsConstruct {
 	return system;
 }
 
+/** The core charts, for charts built after them (apps). */
+export function getCoreCharts(scope: Construct): CoreChartsConstruct {
+	// Assigned once CoreChartsConstruct's constructor returns, like `system` above.
+	const core: CoreChartsConstruct | undefined = getRootConstruct(scope).core;
+	if (!core) {
+		throw new Error("Core charts are only available to charts built after them: pass what you need through props.");
+	}
+	return core;
+}
+
 export interface RootConstructProps {
 	config: Config;
 	environment: Environment;

@@ -1,0 +1,80 @@
+import { Chart } from "cdk8s";
+import { Construct } from "constructs";
+import { getCoreCharts } from "../charts";
+import { PocketIdoidcClient } from "../imports/pocketid.internal";
+import type { IdPGroup } from "./idp-group";
+import { ExistingSecret, type SecretSource } from "./secret-source";
+
+export interface OIDCClientProps {
+	callbackUrls: string[];
+	logoutCallbackUrls?: string[];
+	/** Who may sign in, besides admins (always allowed). Inherited groups are allowed too. */
+	allowedGroups: IdPGroup[];
+	/** The client's name in Pocket ID's UI. @default the client ID */
+	displayName?: string;
+	/**
+	 * The client ID. @default `<namespace>-<the construct's path within its chart>`, e.g. `debug-sso-client`
+	 */
+	clientId?: string;
+	/** A public client (e.g. a single-page app) has no secret. @default false */
+	public?: boolean;
+	/** @default true */
+	pkce?: boolean;
+	/** Where the "apps" page in Pocket ID links to. */
+	launchUrl?: string;
+	/** A [dashboard icon](https://dashboardicons.com) name for the client's logo. @default no logo */
+	logoName?: string;
+	/** The credentials Secret's key for the client secret. @default "client_secret" */
+	clientSecretKey?: string;
+}
+
+/**
+ * An OIDC client in Pocket ID, for apps that sign in with OIDC themselves (for the rest, see `SSOGate`).
+ *
+ * The operator writes the client's details to a Secret in the chart's namespace (`credentials`), under the keys
+ * `client_id`, `client_secret` (see `clientSecretKey`), `issuer_url`, `discovery_url`, and the other endpoints.
+ */
+export class OIDCClient extends Construct {
+	readonly clientId: string;
+	readonly issuerUrl: string;
+	readonly discoveryUrl: string;
+	client: PocketIdoidcClient;
+	credentials: SecretSource;
+
+	constructor(scope: Construct, id: string, props: OIDCClientProps) {
+		super(scope, id);
+
+		const chart = Chart.of(this);
+		const pathInChart = this.node.scopes.slice(chart.node.scopes.length).map((construct) => construct.node.id);
+		this.clientId = props.clientId ?? [chart.namespace, ...pathInChart].filter(Boolean).join("-");
+
+		const pocketId = getCoreCharts(this).pocketId;
+		this.issuerUrl = pocketId.url;
+		this.discoveryUrl = `${pocketId.url}/.well-known/openid-configuration`;
+
+		// Pocket ID admits everyone to a client without groups, so the list always has at least admins.
+		const groups = new Set([pocketId.admins, ...props.allowedGroups.flatMap((group) => group.expanded)]);
+		const secretName = `${this.clientId}-oidc`;
+
+		this.client = new PocketIdoidcClient(this, "default", {
+			metadata: { name: this.clientId },
+			spec: {
+				clientId: this.clientId,
+				name: props.displayName ?? this.clientId,
+				callbackUrls: props.callbackUrls,
+				logoutCallbackUrls: props.logoutCallbackUrls,
+				allowedUserGroups: [...groups].map((group) => ({ name: group.group.name, namespace: group.namespace })),
+				isPublic: props.public ?? false,
+				pkceEnabled: props.pkce ?? true,
+				launchUrl: props.launchUrl,
+				logo: props.logoName ? { nameOverride: props.logoName } : { autoGenerate: false },
+				secret: {
+					name: secretName,
+					keys: props.clientSecretKey ? { clientSecret: props.clientSecretKey } : undefined,
+				},
+			},
+		});
+
+		this.credentials = new ExistingSecret(this, "credentials", secretName);
+	}
+}
