@@ -6,7 +6,7 @@ Third-party Helm charts are installed by Flux's helm-controller, not rendered by
 
 - `src/charts/system/flux.ts` installs Flux's source-controller and helm-controller from Flux's release manifest. Nothing else from Flux runs (no kustomize-controller: deploys are still `just deploy`).
 - A chart uses the `HelmRelease` construct (`src/constructs/helm-release.ts`), with a chart repository URL or an OCI chart URL, a version and values. Classic repositories get one shared `HelmRepository` in `flux-system`; OCI charts get their own `OCIRepository`.
-- **Each chart includes its own CRDs** as an `Include` of the upstream CRD manifest, and Helm doesn't install them (`crds: Skip`). kapp applies CRDs before anything that uses them, which it can't do for CRDs Helm installs later. CloudNativePG only publishes its CRDs inside its full install manifest, so its chart filters that `Include` down to the CRDs.
+- **CRDs come with the component they belong to**, in its own chart. Most charts apply them as plain manifests, an `Include` of the upstream CRD manifest, with Helm told to skip them (`crds: Skip`), so kapp applies them before anything that uses them. CloudNativePG only publishes its CRDs inside its full install manifest, so its chart filters that `Include` down to the CRDs. Longhorn's Helm chart has no way to leave its CRDs out, so Helm installs them, and Longhorn resources are ordered after its release like webhook-validated ones (below).
 
 ## Ordering
 
