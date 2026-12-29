@@ -1,16 +1,16 @@
 import type { Construct } from "constructs";
 import { OnePasswordSecret } from "../constructs/one-password-secret";
 import type { ClusterIssuerSpecAcmeSolversDns01 } from "../imports/cert-manager.io";
-import type { CloudflareCredentials, DNSCredentials } from "../schema/config/dns";
+import type { DNSCredentials } from "../schema/config/dns";
 
 const DNS_PROVIDERS = {
 	cloudflare: {
-		solver: (scope, { apiToken }) => {
-			const secret = cloudflareSecret(scope, apiToken);
+		solver: (scope, _credentials) => {
+			const secret = cloudflareSecret(scope);
 			return { cloudflare: { apiTokenSecretRef: secret.keyRef("apiToken") } };
 		},
-		externalDNS: (scope, { apiToken }) => {
-			const secret = cloudflareSecret(scope, apiToken);
+		externalDNS: (scope, _credentials) => {
+			const secret = cloudflareSecret(scope);
 			return {
 				env: [{ name: "CF_API_TOKEN", valueFrom: { secretKeyRef: secret.keyRef("apiToken") } }],
 				volumes: [],
@@ -34,11 +34,9 @@ const DNS_PROVIDERS = {
 	};
 };
 
-function cloudflareSecret(scope: Construct, apiToken: CloudflareCredentials["apiToken"]) {
-	return new OnePasswordSecret(scope, "cloudflare-credentials", {
-		item: apiToken.item,
-		keys: { apiToken: apiToken.field },
-	});
+/** The API token, from the 1Password item `<namespace>/cloudflare-credentials` (field `apiToken`). */
+function cloudflareSecret(scope: Construct) {
+	return new OnePasswordSecret(scope, "cloudflare-credentials", { keys: ["apiToken"] });
 }
 
 // A switch narrows `credentials` per provider, which indexing `DNS_PROVIDERS` by the provider can't (correlated unions).
