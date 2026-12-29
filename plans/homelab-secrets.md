@@ -15,7 +15,7 @@ The Talos bundle (sops) and app secrets (1Password, External Secrets, `Generated
 - **Break-glass age key.** Add a second recipient to `.sops.yaml`: an offline key, on paper or a YubiKey (age-plugin-yubikey). Then `sops updatekeys talos/secrets.sops.yaml`. Also keep a copy of the MacBook's age key in 1Password.
 - **Etcd snapshots off the cluster** (with the backups work).
 - **Check pushes on the first real deploy.** Local clusters never push, so the prod path is only checked against ESO's source (v3.0.0): items are Server items with tags, one field per key, and `IfNotExists` skips existing items. After the first deploy, check a pushed item in `Homelab`, then delete a generated Secret and confirm it comes back with the same value.
-- **Create the `Cloudflare DNS` item** (API Credential, field `credential`) in `Homelab`, and in `Homelab Dev` if local clusters ever do DNS-01.
+- **Create the `Cloudflare DNS` item** (API Credential, field `credential`) in `Homelab`. Local clusters never do DNS-01 (ACME is off), so `Homelab Dev` doesn't need it.
 
 ## Open questions
 
