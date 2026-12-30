@@ -1,6 +1,8 @@
 import { Chart } from "cdk8s";
 import type { Construct } from "constructs";
+import type { OTLPServiceRef } from "../../constructs/envoy-gateway-class";
 import { HelmRelease } from "../../constructs/helm-release";
+import { ReferenceGrant } from "../../imports/gateway.networking.k8s.io";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace } from "../system/namespaces";
 
@@ -33,6 +35,8 @@ export class LogsChart extends Chart {
 	readonly otlpHttpEndpoint: string;
 	loki: HelmRelease;
 	alloy: HelmRelease;
+	/** Lets Envoy Gateway's proxies in other namespaces send traces to Alloy, one per namespace. */
+	private otlpGrants = new Map<string, ReferenceGrant>();
 
 	constructor(scope: Construct, id: string, props: LogsChartProps) {
 		super(scope, id, props);
@@ -92,7 +96,14 @@ export class LogsChart extends Chart {
 				alloy: {
 					configMap: { content: alloyConfig(`${this.lokiUrl}/loki/api/v1/push`, props.tempoOtlpEndpoint) },
 					extraPorts: [
-						{ name: "otlp-grpc", port: OTLP_GRPC_PORT, targetPort: OTLP_GRPC_PORT, protocol: "TCP" },
+						// Envoy Gateway speaks HTTP/2 to a backend only when its port says so.
+						{
+							name: "otlp-grpc",
+							port: OTLP_GRPC_PORT,
+							targetPort: OTLP_GRPC_PORT,
+							protocol: "TCP",
+							appProtocol: "kubernetes.io/h2c",
+						},
 						{ name: "otlp-http", port: OTLP_HTTP_PORT, targetPort: OTLP_HTTP_PORT, protocol: "TCP" },
 					],
 					// The kubelet writes pods' logs to the node's /var/log/pods. How far Alloy has read each file is kept on
@@ -111,6 +122,24 @@ export class LogsChart extends Chart {
 				serviceMonitor: { enabled: true },
 			},
 		});
+	}
+
+	/** Alloy's OTLP gRPC Service, for an Envoy Gateway `EnvoyProxy` in `namespace` to send traces to. */
+	otlpServiceRefFrom(namespace: string): OTLPServiceRef {
+		const ns = this.namespace ?? "default";
+		if (namespace !== ns && !this.otlpGrants.has(namespace)) {
+			this.otlpGrants.set(
+				namespace,
+				new ReferenceGrant(this, `otlp-grant-${namespace}`, {
+					metadata: { name: `alloy-otlp-from-${namespace}` },
+					spec: {
+						from: [{ group: "gateway.envoyproxy.io", kind: "EnvoyProxy", namespace }],
+						to: [{ group: "", kind: "Service", name: "alloy" }],
+					},
+				}),
+			);
+		}
+		return { name: "alloy", namespace: ns, port: OTLP_GRPC_PORT };
 	}
 }
 

@@ -94,6 +94,12 @@ export class RootConstruct extends Construct {
 			});
 		}
 
+		// The gateways are system charts, and Alloy, which receives traces, only exists once the core charts do.
+		if (this.core.logs) {
+			const gateways = this.system.envoyGateway;
+			gateways.traceTo(this.core.logs.otlpServiceRefFrom(gateways.namespace ?? "default"));
+		}
+
 		this.imageBuilder = new ImageBuilder(this, "kbld-config", defaultChartProps);
 
 		// Last, once every resource exists: resources a release's webhook validates wait for that release.
