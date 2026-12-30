@@ -63,6 +63,11 @@ export const Config = z.object({
 					gatewayAddress: z
 						.ipv4()
 						.describe("The Envoy Service's address, in its own one-address pool, within `range`"),
+					dnsAddress: z
+						.ipv4()
+						.describe(
+							"The LAN DNS server's address (BIND, authoritative for the main domain), within `range`: UniFi forwards the domain here",
+						),
 					interfaces: z
 						.array(z.string())
 						.min(1)
