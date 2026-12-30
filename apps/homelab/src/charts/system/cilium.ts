@@ -7,7 +7,6 @@ import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
 import { getConfig } from "../../schema/config";
 import { makeHostname } from "../../utils/hostnames";
 import { addNamespace } from "./namespaces";
-import type { DualAccess } from "../../utils/dual-access";
 
 const VERSION = "1.20.6";
 
@@ -139,12 +138,12 @@ export class CiliumChart extends Chart {
 		});
 	}
 
-	addGatewayAndRoute(gatewayClasses?: DualAccess<EnvoyGatewayClass>) {
+	addGatewayAndRoute(gatewayClass?: EnvoyGatewayClass) {
 		const config = getConfig(this);
 		if (config.features.monitoring.enable) {
 			this.gateway = new HTTPGateway(this, "hubble-ui-gateway", {
 				hostnames: [makeHostname(this, "hubble", "main")],
-				gatewayClasses,
+				gatewayClass,
 			});
 			this.route = new HttpRoute(this, "hubble-ui-route", {
 				spec: {

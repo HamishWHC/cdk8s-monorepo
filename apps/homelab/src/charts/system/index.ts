@@ -6,7 +6,6 @@ import { CertificateStoreChart } from "./certificate-store";
 import { CiliumChart } from "./cilium";
 import { CloudflareChart } from "./cloudflare";
 import { CNPGChart } from "./cnpg";
-import { DNSOverridesChart } from "./dns-overrides";
 import { EnvoyGatewayChart } from "./envoy-gateway";
 import { ExternalSecretsChart } from "./external-secrets";
 import { FluxChart } from "./flux";
@@ -31,7 +30,6 @@ export class SystemChartsConstruct extends Construct {
 	flux: FluxChart;
 	/** Only with `features.monitoring`. */
 	prometheusOperator?: PrometheusOperatorChart;
-	dnsOverrides: DNSOverridesChart;
 	cilium: CiliumChart;
 	openebs: OpenEBSChart;
 
@@ -63,7 +61,6 @@ export class SystemChartsConstruct extends Construct {
 				namespace: "monitoring",
 			});
 		}
-		this.dnsOverrides = new DNSOverridesChart(this, "dns-overrides", { ...props.defaultChartProps });
 		this.cilium = new CiliumChart(this, "cilium", {
 			...props.defaultChartProps,
 			monitoringCRDs: this.prometheusOperator?.crds,
@@ -94,13 +91,13 @@ export class SystemChartsConstruct extends Construct {
 			namespace: "envoy-gateway-system",
 		});
 
-		this.cilium.addGatewayAndRoute(this.envoyGateway.classes);
+		this.cilium.addGatewayAndRoute(this.envoyGateway.gatewayClass);
 
 		// Longhorn can't run in Talos-in-Docker; local clusters get a hostpath `replicated` class (openebs.ts).
 		if (!isLocal(this)) {
 			this.longhorn = new LonghornChart(this, "longhorn", {
 				...props.defaultChartProps,
-				gatewayClasses: this.envoyGateway.classes,
+				gatewayClass: this.envoyGateway.gatewayClass,
 				monitoringCRDs: this.prometheusOperator?.crds,
 			});
 		}

@@ -14,7 +14,7 @@ There's no kube-prometheus-stack: each piece is installed on its own, and the pa
 
 ## Grafana
 
-At `grafana.<main domain>`, on both gateways. Sign-in is Pocket ID only (an `OIDCClient`; see [identity.md](identity.md)).
+At `grafana.<main domain>`. Sign-in is Pocket ID only (an `OIDCClient`; see [identity.md](identity.md)).
 
 - **Roles come from groups:** `grafana-viewers`, `grafana-editors` and `grafana-admins` give Viewer, Editor and Admin, and the highest wins. Pocket ID `admins` are Grafana server admins. Anyone in none of them is refused. Membership is set in Pocket ID's UI.
 - **State** (users, preferences, dashboards made in the UI) is in Postgres (a `PostgresCluster`), so Grafana has no volume.
@@ -54,7 +54,7 @@ A Service that selects pods kapp didn't create (e.g. the control plane's static 
     - From the host network (Talos's own processes): `10.96.0.43:4317` (`NODE_OTLP_IP`). That's a fixed ClusterIP that Cilium's socket load balancing handles on the host too. It sends to the node's own Alloy.
     - Envoy needs `appProtocol: kubernetes.io/h2c` on that port to speak gRPC, and a `ReferenceGrant` to use a Service in another namespace (`LogsChart.otlpServiceRefFrom`).
 - **What's traced:**
-    - Every request through either gateway (`EnvoyGatewayClass.traceTo`), at 100%. The trace context goes on to the app.
+    - Every request through the gateway (`EnvoyGatewayClass.traceTo`), at 100%. The trace context goes on to the app.
     - Pocket ID (`PocketIDChart.enableTelemetry`), with its database queries.
     - Grafana.
     - etcd and the kubelets, at 1%, set in `talos/patches/controlplane.yaml` (`just talos-apply` on the real cluster).

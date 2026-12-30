@@ -5,7 +5,6 @@ import { HelmRelease } from "../../constructs/helm-release";
 import { HTTPGateway } from "../../constructs/http-gateway";
 import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
 import { KubeStorageClass } from "../../imports/k8s";
-import type { DualAccess } from "../../utils/dual-access";
 import { makeHostname } from "../../utils/hostnames";
 import type { StorageClassName } from "../../utils/storage-class-names";
 import type { NamespacedChartProps } from "../../utils/types";
@@ -14,8 +13,8 @@ import { addNamespace } from "./namespaces";
 const VERSION = "1.13.1";
 
 export interface LonghornChartProps extends Omit<NamespacedChartProps, "namespace"> {
-	/** The system charts are still being built, so the gateway classes come through props. */
-	gatewayClasses: DualAccess<EnvoyGatewayClass>;
+	/** The system charts are still being built, so the gateway class comes through props. */
+	gatewayClass: EnvoyGatewayClass;
 	/** prometheus-operator's CRDs: with them (`features.monitoring`), the chart adds its monitors. */
 	monitoringCRDs?: HelmRelease;
 }
@@ -75,7 +74,7 @@ export class LonghornChart extends Chart {
 		this.hostname = makeHostname(this, "longhorn", "main");
 		this.gateway = new HTTPGateway(this, "gateway", {
 			hostnames: [this.hostname],
-			gatewayClasses: props.gatewayClasses,
+			gatewayClass: props.gatewayClass,
 		});
 		this.route = new HttpRoute(this, "route", {
 			spec: {

@@ -4,7 +4,6 @@ import { EnvoyGatewayClass, type OTLPServiceRef } from "../../constructs/envoy-g
 import { HelmRelease } from "../../constructs/helm-release";
 import { PodMonitor } from "../../imports/monitoring.coreos.com";
 import { getConfig } from "../../schema/config";
-import type { DualAccess } from "../../utils/dual-access";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace } from "./namespaces";
 
@@ -19,7 +18,7 @@ export class EnvoyGatewayChart extends Chart {
 	crds: Include;
 	release: HelmRelease;
 
-	classes: DualAccess<EnvoyGatewayClass>;
+	gatewayClass: EnvoyGatewayClass;
 	/** The controller's metrics and every gateway's Envoy's, with `features.monitoring`. */
 	controllerMonitor?: PodMonitor;
 	proxyMonitor?: PodMonitor;
@@ -37,10 +36,7 @@ export class EnvoyGatewayChart extends Chart {
 			releaseName: "envoy-gateway",
 		});
 
-		this.classes = {
-			internal: new EnvoyGatewayClass(this, "internal-gateway-class", { mode: "internal" }),
-			external: new EnvoyGatewayClass(this, "external-gateway-class", { mode: "external" }),
-		};
+		this.gatewayClass = new EnvoyGatewayClass(this, "gateway-class");
 
 		if (getConfig(this).features.monitoring.enable) {
 			this.controllerMonitor = new PodMonitor(this, "controller-monitor", {
@@ -66,9 +62,8 @@ export class EnvoyGatewayChart extends Chart {
 		}
 	}
 
-	/** Traces every request through both gateway classes (see `EnvoyGatewayClass.traceTo`). */
+	/** Traces every request through the gateway (see `EnvoyGatewayClass.traceTo`). */
 	traceTo(endpoint: OTLPServiceRef) {
-		this.classes.external.traceTo(endpoint);
-		this.classes.internal.traceTo(endpoint);
+		this.gatewayClass.traceTo(endpoint);
 	}
 }

@@ -11,27 +11,22 @@ import {
 import { GatewayClass } from "../imports/gateway.networking.k8s.io";
 import { generateName } from "../utils/generate-name";
 
-export interface EnvoyGatewayClassProps {
-	mode: "external" | "internal";
-}
-
 /** An OTLP gRPC endpoint, as a Service. */
 export interface OTLPServiceRef {
 	name: string;
 	namespace: string;
 	port: number;
 }
+/** The gateway class every `HTTPGateway` uses: one Envoy, merging all their Gateways, on a LoadBalancer Service. */
 export class EnvoyGatewayClass extends Construct {
-	readonly mode: EnvoyGatewayClassProps["mode"];
 	deploymentRef: { name: string; namespace?: string };
 	serviceRef: { name: string; namespace?: string };
 
 	envoyProxyConfiguration: EnvoyProxy;
 	gatewayClass: GatewayClass;
 
-	constructor(scope: Construct, id: string, props: EnvoyGatewayClassProps) {
+	constructor(scope: Construct, id: string) {
 		super(scope, id);
-		this.mode = props.mode;
 
 		this.deploymentRef = this.serviceRef = {
 			name: generateName(this, "default"),
@@ -48,10 +43,7 @@ export class EnvoyGatewayClass extends Construct {
 						},
 						envoyService: {
 							name: this.serviceRef.name,
-							type:
-								props.mode === "external"
-									? EnvoyProxySpecProviderKubernetesEnvoyServiceType.LOAD_BALANCER
-									: EnvoyProxySpecProviderKubernetesEnvoyServiceType.CLUSTER_IP,
+							type: EnvoyProxySpecProviderKubernetesEnvoyServiceType.LOAD_BALANCER,
 						},
 					},
 				},
@@ -109,7 +101,7 @@ export class EnvoyGatewayClass extends Construct {
 				samplingRate,
 				provider: {
 					type: EnvoyProxySpecTelemetryTracingProviderType.OPEN_TELEMETRY,
-					serviceName: `envoy-${this.mode}`,
+					serviceName: "envoy",
 					backendRefs: [endpoint],
 				},
 			}),

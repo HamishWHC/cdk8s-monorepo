@@ -10,7 +10,6 @@ import { AppsChartsConstruct } from "./apps";
 import { CoreChartsConstruct } from "./core";
 import { SystemChartsConstruct } from "./system";
 import { setupCertificateStoreChartContext } from "./system/certificate-store";
-import { setupDNSOverridesChartContext } from "./system/dns-overrides";
 import { setupFluxChartContext } from "./system/flux";
 import { setupNamespacesChartContext } from "./system/namespaces";
 
@@ -76,7 +75,6 @@ export class RootConstruct extends Construct {
 		setupImageBuilderContext(this);
 		setupNamespacesChartContext(this, { defaultNamespaceName });
 		setupFluxChartContext(this);
-		setupDNSOverridesChartContext(this);
 		setupCertificateStoreChartContext(this);
 
 		this.system = new SystemChartsConstruct(this, "sys", { defaultChartProps });
