@@ -10,7 +10,6 @@ import { ACMEConfig, DomainConfig } from "./dns";
 import { featureToggle } from "./utils";
 
 export const Config = z.object({
-	dns: featureToggle({}),
 	publicAccess: featureToggle({
 		lanOnlyPage: z
 			.boolean()

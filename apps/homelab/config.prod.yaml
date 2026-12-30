@@ -5,8 +5,6 @@ domains:
     credentials:
       provider: cloudflare
       zoneId: $MAIN_ZONE_ID
-dns:
-  enable: true
 publicAccess:
   enable: true
 acme:

@@ -115,7 +115,6 @@ await cdk8sOpinionatedCli({
 								domain: joinHostname(base.domains.main.domain, "k3d.hamishwhc.com"),
 							},
 						},
-						dns: { enable: false },
 						publicAccess: { enable: false },
 						acme: { enable: false },
 						// Local clusters read their own vault, read-only, and keep generated secrets to themselves, so any
