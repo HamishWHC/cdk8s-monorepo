@@ -1,7 +1,7 @@
 # Homelab observability
 
 Repo: cdk8s-monorepo (apps/homelab)
-Status: proposed
+Status: in progress
 Depends on: none (uses Longhorn and Pocket ID, both built)
 
 ## Goal
