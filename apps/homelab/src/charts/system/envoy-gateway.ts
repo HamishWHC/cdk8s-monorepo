@@ -13,7 +13,7 @@ import {
 	CiliumNetworkPolicy,
 	CiliumNetworkPolicySpecIngressFromEntities,
 	CiliumNetworkPolicySpecIngressToPortsPortsProtocol,
-} from "../../imports/cilium.io";
+} from "../../imports/network-policy-cilium.io";
 import type { PodSelector } from "../../utils/types";
 import { PodMonitor } from "../../imports/monitoring.coreos.com";
 import { getConfig } from "../../schema/config";
