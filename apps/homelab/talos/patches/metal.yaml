@@ -43,6 +43,13 @@ provisioning:
 filesystem:
   type: xfs
 ---
+# Longhorn creates its default disk (on the volume above) only on nodes with this label, so a node without a second
+# disk (e.g. a future worker) can use Longhorn volumes without holding replicas.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  node.longhorn.io/create-default-disk: "true"
+---
 # The Kubernetes API's VIP (cluster.yaml's `vip`), on each node's LAN link (`lan`, below).
 apiVersion: v1alpha1
 kind: Layer2VIPConfig

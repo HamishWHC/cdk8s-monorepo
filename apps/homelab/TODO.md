@@ -13,7 +13,7 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [ ] Longhorn (on each node's second SSD)
 - [ ] Secrets: External Secrets Operator + 1Password (`plans/homelab-secrets.md`)
 - [ ] Reloader
-- [ ] Backups: Longhorn backups to the NAS, scheduled etcd snapshots off the cluster (deciding: Velero). CNPG backups are built: set up the NAS's S3 server, create the `barman-cloud-s3` item and add `backups.s3` to the config (docs/postgres.md)
+- [ ] Backups, once the NAS is ready: Longhorn's own backups to the NAS, scheduled etcd snapshots off the cluster. CNPG backups are built: set up the NAS's S3 server, create the `barman-cloud-s3` item and add `backups.s3` to the config (docs/postgres.md)
 - [ ] Synology CSI, so apps can use NAS volumes
 - [ ] external-dns: UniFi (internal names) and Cloudflare (public names)
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)

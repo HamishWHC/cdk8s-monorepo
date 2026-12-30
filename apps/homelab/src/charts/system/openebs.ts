@@ -1,13 +1,19 @@
 import { Chart, type ChartProps } from "cdk8s";
 import type { Construct } from "constructs";
 import { HelmRelease } from "../../constructs/helm-release";
+import { KubeStorageClass } from "../../imports/k8s";
+import { isLocal } from "../../utils/environment";
 import type { StorageClassName } from "../../utils/storage-class-names";
 import { addNamespace } from "./namespaces";
 
 const VERSION = "4.6.2";
 
+const BASE_PATH = "/var/mnt/local-hostpath";
+
 export class OpenEBSChart extends Chart {
 	release: HelmRelease;
+	/** Local clusters only: hostpath volumes under the `replicated` name, since Longhorn can't run in Docker. */
+	replicated?: KubeStorageClass;
 
 	constructor(scope: Construct, id: string, props_: Omit<ChartProps, "namespace">) {
 		const props = { ...props_, namespace: "openebs" };
@@ -25,7 +31,7 @@ export class OpenEBSChart extends Chart {
 				"localpv-provisioner": {
 					hostpathClass: {
 						name: "local-path" satisfies StorageClassName,
-						basePath: "/var/mnt/local-hostpath",
+						basePath: BASE_PATH,
 						isDefaultClass: true,
 					},
 				},
@@ -59,5 +65,20 @@ export class OpenEBSChart extends Chart {
 				},
 			},
 		});
+
+		if (isLocal(this)) {
+			this.replicated = new KubeStorageClass(this, "replicated", {
+				metadata: {
+					name: "replicated" satisfies StorageClassName,
+					annotations: {
+						"openebs.io/cas-type": "local",
+						"cas.openebs.io/config": `- name: StorageType\n  value: hostpath\n- name: BasePath\n  value: ${BASE_PATH}\n`,
+					},
+				},
+				provisioner: "openebs.io/local",
+				reclaimPolicy: "Delete",
+				volumeBindingMode: "WaitForFirstConsumer",
+			});
+		}
 	}
 }

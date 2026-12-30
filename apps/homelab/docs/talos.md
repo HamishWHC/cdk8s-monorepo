@@ -66,7 +66,7 @@ If a node's system disk dies, the node is reinstalled, its local volumes are los
 
 The install disk is whichever SSD matches first. The `longhorn` volume takes the SSD that isn't the system disk, so the two never collide. To make the choice explicit, pin each node's install disk by serial in `nodes/<name>.yaml`.
 
-Longhorn isn't deployed yet. The `longhorn` volume exists so it can be, and `schematic.yaml` already has the `iscsi-tools` and `util-linux-tools` extensions it needs.
+Longhorn (`charts/system/longhorn.ts`) uses the `longhorn` volume as its data path, with the `iscsi-tools` and `util-linux-tools` extensions from `schematic.yaml`. It creates its default disk only on nodes labelled `node.longhorn.io/create-default-disk=true` (`patches/metal.yaml`), so a node without a second disk, like a future worker, can mount Longhorn volumes without holding replicas. Its UI is at `longhorn.<domain>`.
 
 ## The local cluster
 
@@ -75,6 +75,6 @@ Longhorn isn't deployed yet. The `longhorn` volume exists so it can be, and `sch
 - It uses the same Talos and Kubernetes versions (`cluster.yaml`), and the `controlplane` patch.
 - `local.yaml` gives it a `local-hostpath` directory volume at the same path as the real disk volume, so OpenEBS, Cilium and everything else deploy as they do on the real cluster.
 - It's one schedulable control plane node, like each real node. Talos's Docker provisioner only creates one control plane node, and workers would be no use: LoadBalancer Services get the addresses of nodes running their pods, and the provisioner only publishes ports on the control plane node.
-- There's no Longhorn, no VIP, and no real disks.
+- There's no Longhorn (Talos in Docker has no iSCSI), no VIP, and no real disks. The storage class `replicated` is an OpenEBS hostpath class instead, so charts that use it still deploy.
 
 Each git worktree gets its own cluster (`scripts/local-cluster-name.sh`): `homelab-dev` for the main checkout, `homelab-<worktree directory>` for others. Its `talosconfig` and `kubeconfig` are in `~/.talos/clusters/<name>/`, and never touch the default ones: use `just local-kubectl …` and `just local-talosctl …`. Host ports 7080 and 7443 (in a worktree, a pair derived from its name, logged by `just local`, and its own Docker subnet) reach the control plane node's 80 and 443, where Envoy Gateway's LoadBalancer Services listen (Cilium gives them node addresses).
