@@ -122,6 +122,8 @@ await cdk8sOpinionatedCli({
 						secrets: { onePassword: { vault: "Homelab Dev", push: false } },
 						// Local clusters don't back up.
 						backups: undefined,
+						// Docker's network isn't the LAN: LoadBalancer Services get node addresses, which the published ports reach.
+						network: {},
 						images: {
 							...base.images,
 							destination: `${registry.name}:${registry.port}`,
