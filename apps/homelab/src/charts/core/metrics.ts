@@ -1,6 +1,7 @@
 import { Chart } from "cdk8s";
 import type { Construct } from "constructs";
 import { getSystemCharts } from "..";
+import { ControlPlaneMonitors } from "../../constructs/control-plane-monitors";
 import { HelmRelease } from "../../constructs/helm-release";
 import { Prometheus } from "../../constructs/prometheus";
 import {
@@ -27,6 +28,7 @@ export class MetricsChart extends Chart {
 	kubeStateMetrics: HelmRelease;
 	nodeExporter: HelmRelease;
 	kubelet: ServiceMonitor;
+	controlPlane: ControlPlaneMonitors;
 
 	constructor(scope: Construct, id: string, props: NamespacedChartProps) {
 		super(scope, id, props);
@@ -87,5 +89,7 @@ export class MetricsChart extends Chart {
 				})),
 			},
 		});
+
+		this.controlPlane = new ControlPlaneMonitors(this, "control-plane");
 	}
 }
