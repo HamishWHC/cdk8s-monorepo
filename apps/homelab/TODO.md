@@ -13,8 +13,7 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [x] Longhorn (on each node's second SSD)
 - [x] Secrets: External Secrets Operator + 1Password (`plans/homelab-secrets.md`)
 - [x] Reloader
-- [ ] Backups, once the NAS is ready: Longhorn's own backups to the NAS, scheduled etcd snapshots off the cluster. CNPG backups are built: set up the NAS's S3 server, create the `barman-cloud-s3` item and add `backups.s3` to the config (docs/postgres.md)
-- [ ] Synology CSI, so apps can use NAS volumes
+- [ ] Backups and NAS storage: see "Once the NAS is ready"
 - [ ] external-dns: UniFi (internal names) and Cloudflare (public names)
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
@@ -22,9 +21,23 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [ ] Sign in to the first OIDC-native app with an `OIDCClient` (docs/identity.md). `SSOGate` is tested; a direct client isn't yet.
 - [ ] Dev/staging clusters (deciding)
 
+## Once the NAS is ready
+
+Everything that waits on the NAS (its S3 server and NFS shares), in rough order:
+
+- [ ] The NAS's S3 server, with buckets for backups and for the observability stack
+- [ ] CNPG backups: built already. Create the `barman-cloud-s3` item and add `backups.s3` to the config (docs/postgres.md)
+- [ ] Longhorn backups to the NAS (a backup target and recurring jobs)
+- [ ] Scheduled etcd snapshots, copied off the cluster
+- [ ] Loki: chunks to S3 instead of the Longhorn volume, then longer retention
+- [ ] Tempo: blocks to S3 instead of the Longhorn volume, then longer retention
+- [ ] Long-term metrics: Mimir on S3, with Prometheus remote-writing to it (plans/homelab-observability.md)
+- [ ] Synology CSI, so apps can use NAS volumes
+- [ ] Media share over NFS for Jellyfin and the *arr stack (see Apps)
+
 ## Observability
 
-- [ ] Grafana stack: metrics, Loki, Tempo, Grafana, alerting (deciding: Prometheus or Mimir, and how to avoid kube-prometheus-stack; then PodMonitors for CNPG clusters)
+- [ ] Grafana stack: metrics, Loki, Tempo, Grafana, alerting to Discord (plans/homelab-observability.md)
 - [ ] Latency and uptime probes into Grafana (blackbox exporter), in place of smokeping
 
 ## Networking
