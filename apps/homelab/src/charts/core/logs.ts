@@ -95,12 +95,19 @@ export class LogsChart extends Chart {
 						{ name: "otlp-grpc", port: OTLP_GRPC_PORT, targetPort: OTLP_GRPC_PORT, protocol: "TCP" },
 						{ name: "otlp-http", port: OTLP_HTTP_PORT, targetPort: OTLP_HTTP_PORT, protocol: "TCP" },
 					],
-					// The kubelet writes pods' logs to the node's /var/log/pods.
-					mounts: { varlog: true },
+					// The kubelet writes pods' logs to the node's /var/log/pods. How far Alloy has read each file is kept on
+					// the node too, so a restarted Alloy carries on rather than sending every file again.
+					mounts: { varlog: true, extra: [{ name: "data", mountPath: "/var/lib/alloy" }] },
+					storagePath: "/var/lib/alloy",
 					extraEnv: [{ name: "NODE_NAME", valueFrom: { fieldRef: { fieldPath: "spec.nodeName" } } }],
 					enableReporting: false,
 				},
-				controller: { type: "daemonset" },
+				controller: {
+					type: "daemonset",
+					volumes: {
+						extra: [{ name: "data", hostPath: { path: "/var/lib/alloy", type: "DirectoryOrCreate" } }],
+					},
+				},
 				serviceMonitor: { enabled: true },
 			},
 		});
