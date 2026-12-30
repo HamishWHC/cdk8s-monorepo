@@ -30,8 +30,8 @@ const DASHBOARDS: [string, number, number][] = [
 const has = (group: IdPGroup) => `contains(groups[*], '${group.name}')`;
 
 export interface GrafanaChartProps extends NamespacedChartProps {
-	/** The Prometheus to query (the metrics chart's). */
-	prometheusUrl: string;
+	/** Where the provisioned datasources are. */
+	datasources: { prometheus: string; loki: string };
 	pocketId: PocketIDChart;
 }
 
@@ -145,10 +145,11 @@ export class GrafanaChart extends Chart {
 								name: "Prometheus",
 								uid: "prometheus",
 								type: "prometheus",
-								url: props.prometheusUrl,
+								url: props.datasources.prometheus,
 								isDefault: true,
 								jsonData: { timeInterval: "30s" },
 							},
+							{ name: "Loki", uid: "loki", type: "loki", url: props.datasources.loki },
 						],
 					},
 				},

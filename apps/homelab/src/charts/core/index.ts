@@ -1,7 +1,8 @@
 import { type ChartProps } from "cdk8s";
 import { Construct } from "constructs";
-import { getConfig } from "../../schema/config";
+import { getSystemCharts } from "..";
 import { GrafanaChart } from "./grafana";
+import { LogsChart } from "./logs";
 import { MetricsChart } from "./metrics";
 import { PocketIDChart } from "./pocket-id";
 
@@ -14,6 +15,8 @@ export class CoreChartsConstruct extends Construct {
 	/** Only with `features.monitoring`. */
 	metrics?: MetricsChart;
 	/** Only with `features.monitoring`. */
+	logs?: LogsChart;
+	/** Only with `features.monitoring`. */
 	grafana?: GrafanaChart;
 
 	constructor(scope: Construct, id: string, props: CoreChartsConstructProps) {
@@ -21,12 +24,14 @@ export class CoreChartsConstruct extends Construct {
 
 		this.pocketId = new PocketIDChart(this, "pocket-id", { ...props.defaultChartProps, namespace: "auth" });
 
-		if (getConfig(this).features.monitoring.enable) {
-			this.metrics = new MetricsChart(this, "metrics", { ...props.defaultChartProps, namespace: "monitoring" });
+		const monitoringCRDs = getSystemCharts(this).prometheusOperator?.crds;
+		if (monitoringCRDs) {
+			const monitoring = { ...props.defaultChartProps, namespace: "monitoring" };
+			this.metrics = new MetricsChart(this, "metrics", monitoring);
+			this.logs = new LogsChart(this, "logs", { ...monitoring, monitoringCRDs });
 			this.grafana = new GrafanaChart(this, "grafana", {
-				...props.defaultChartProps,
-				namespace: "monitoring",
-				prometheusUrl: this.metrics.prometheus.url,
+				...monitoring,
+				datasources: { prometheus: this.metrics.prometheus.url, loki: this.logs.lokiUrl },
 				pocketId: this.pocketId,
 			});
 		}
