@@ -16,6 +16,7 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [ ] Backups and NAS storage: see "Once the NAS is ready"
 - [ ] external-dns: UniFi (internal names) and Cloudflare (public names) (plans/homelab-networking.md)
 - [ ] LAN and public gateways, with a "LAN or VPN only" page (plans/homelab-networking.md)
+- [ ] Allow-list network policies for every pod, ingress first (plans/homelab-network-policies.md)
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
 - [x] Identity: Pocket ID, `OIDCClient` and `SSOGate` (docs/identity.md)
