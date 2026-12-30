@@ -43,8 +43,8 @@ Everything that waits on the NAS (its S3 server and NFS shares), in rough order:
 
 ## Networking
 
-- [ ] Tailscale subnet router and exit node (deciding: Tailscale, Headscale or NetBird)
-- [ ] Tunnelling and reverse-shell receiver (deciding: frp, Pangolin, Cloudflare Tunnel)
+- [ ] VPN: subnet router and exit node (deciding: plans/homelab-networking.md)
+- [ ] Public edge tunnel and reverse-shell receiver (deciding: plans/homelab-networking.md)
 - [ ] DNS filtering, to replace NextDNS (deciding: AdGuard Home or Blocky)
 
 ## VMs
