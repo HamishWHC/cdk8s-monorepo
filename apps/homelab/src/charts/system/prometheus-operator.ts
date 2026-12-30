@@ -1,6 +1,8 @@
 import { type ApiObject, Chart, Include, JsonPatch } from "cdk8s";
 import type { Construct } from "constructs";
 import { HelmRelease } from "../../constructs/helm-release";
+import { ServiceMonitor } from "../../imports/monitoring.coreos.com";
+import { kubePrometheusRules } from "../../utils/kube-prometheus";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace } from "./namespaces";
 
@@ -20,6 +22,9 @@ const BUNDLE_URL = `https://github.com/prometheus-operator/prometheus-operator/r
 export class PrometheusOperatorChart extends Chart {
 	crds: HelmRelease;
 	install: Include;
+	/** The job `prometheus-operator`, as kube-prometheus's alerts for it expect. */
+	monitor: ServiceMonitor;
+	rules: Include;
 
 	constructor(scope: Construct, id: string, props: NamespacedChartProps) {
 		super(scope, id, props);
@@ -39,6 +44,15 @@ export class PrometheusOperatorChart extends Chart {
 				moveToNamespace(object, props.namespace);
 			}
 		}
+
+		this.monitor = new ServiceMonitor(this, "monitor", {
+			metadata: { name: "prometheus-operator" },
+			spec: {
+				selector: { matchLabels: { "app.kubernetes.io/name": "prometheus-operator" } },
+				endpoints: [{ port: "http" }],
+			},
+		});
+		this.rules = kubePrometheusRules(this, "rules", "prometheusOperator");
 	}
 }
 

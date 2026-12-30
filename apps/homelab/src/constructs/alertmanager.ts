@@ -1,3 +1,4 @@
+import type { Include } from "cdk8s";
 import { Construct } from "constructs";
 import {
 	Alertmanager as AlertmanagerResource,
@@ -5,9 +6,12 @@ import {
 	AlertmanagerConfigSpecRouteMatchersMatchType,
 	type AlertmanagerConfigSpecReceivers,
 	AlertmanagerSpecStorageVolumeClaimTemplateSpecResourcesRequests,
+	type PodMonitor,
 } from "../imports/monitoring.coreos.com";
 import { namespaceOf } from "../charts/system/namespaces";
+import { kubePrometheusRules } from "../utils/kube-prometheus";
 import type { StorageClassName } from "../utils/storage-class-names";
+import { selfMonitor } from "./prometheus";
 
 export interface AlertmanagerProps {
 	/** A Discord webhook URL, in a Secret. Without one, alerts go nowhere (e.g. local clusters). */
@@ -25,6 +29,9 @@ export class Alertmanager extends Construct {
 	readonly url: string;
 	config: AlertmanagerConfig;
 	alertmanager: AlertmanagerResource;
+	/** Scraped as the job `alertmanager`, with kube-prometheus's alerts for it. */
+	monitor: PodMonitor;
+	rules: Include;
 
 	constructor(scope: Construct, id: string, props: AlertmanagerProps = {}) {
 		super(scope, id);
@@ -101,5 +108,8 @@ export class Alertmanager extends Construct {
 				securityContext: { runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534 },
 			},
 		});
+
+		this.monitor = selfMonitor(this, "alertmanager", name);
+		this.rules = kubePrometheusRules(this, "rules", "alertmanager", { "alertmanager-main": "alertmanager" });
 	}
 }

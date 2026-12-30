@@ -1,11 +1,14 @@
+import type { Include } from "cdk8s";
 import { Construct } from "constructs";
 import { KubeClusterRole, KubeClusterRoleBinding, KubeServiceAccount } from "../imports/k8s";
 import {
+	PodMonitor,
 	Prometheus as PrometheusResource,
 	PrometheusSpecAlertingAlertmanagersPort,
 	PrometheusSpecStorageVolumeClaimTemplateSpecResourcesRequests,
 } from "../imports/monitoring.coreos.com";
 import { namespaceOf } from "../charts/system/namespaces";
+import { kubePrometheusRules } from "../utils/kube-prometheus";
 import type { StorageClassName } from "../utils/storage-class-names";
 
 const PORT = 9090;
@@ -33,6 +36,9 @@ export class Prometheus extends Construct {
 	clusterRole: KubeClusterRole;
 	clusterRoleBinding: KubeClusterRoleBinding;
 	prometheus: PrometheusResource;
+	/** Prometheus scrapes itself, as the job `prometheus`, with kube-prometheus's alerts for it. */
+	monitor: PodMonitor;
+	rules: Include;
 
 	constructor(scope: Construct, id: string, props: PrometheusProps = {}) {
 		super(scope, id);
@@ -113,5 +119,22 @@ export class Prometheus extends Construct {
 				securityContext: { runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534 },
 			},
 		});
+
+		this.monitor = selfMonitor(this, "prometheus", name);
+		this.rules = kubePrometheusRules(this, "rules", "prometheus", { "prometheus-k8s": "prometheus" });
 	}
+}
+
+/**
+ * A `PodMonitor` for a Prometheus or Alertmanager the operator runs, named `app` (the `job`), and its config reloader.
+ */
+export function selfMonitor(scope: Construct, app: "prometheus" | "alertmanager", instance: string): PodMonitor {
+	return new PodMonitor(scope, "monitor", {
+		metadata: { name: instance },
+		spec: {
+			selector: { matchLabels: { "app.kubernetes.io/name": app, "app.kubernetes.io/instance": instance } },
+			jobLabel: "app.kubernetes.io/name",
+			podMetricsEndpoints: [{ port: "web" }, { port: "reloader-web" }],
+		},
+	});
 }

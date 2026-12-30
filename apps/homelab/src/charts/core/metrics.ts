@@ -12,6 +12,7 @@ import {
 	ServiceMonitorSpecEndpointsScheme,
 } from "../../imports/monitoring.coreos.com";
 import { isLocal } from "../../utils/environment";
+import { kubePrometheusRules } from "../../utils/kube-prometheus";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace, labelNamespace } from "../system/namespaces";
 
@@ -20,15 +21,11 @@ const KUBE_STATE_METRICS_VERSION = "9.2.0";
 const NODE_EXPORTER_VERSION = "6.0.1";
 
 /**
- * kube-prometheus's rendering of the monitoring mixins' alerts and recording rules (Kubernetes, kube-state-metrics,
- * node-exporter, and the general ones such as `Watchdog` and `TargetDown`). They select targets by `job`, which is why
- * the jobs here are named as kube-prometheus names them. Prometheus's, the operator's and Alertmanager's own rules
- * come with their monitors.
+ * kube-prometheus's rules for Kubernetes, kube-state-metrics and node-exporter, and the general ones such as `Watchdog`
+ * and `TargetDown`. They select targets by `job`, which is why the jobs here are named as kube-prometheus names them.
+ * Prometheus's, the operator's and Alertmanager's own rules come with their monitors.
  */
-const KUBE_PROMETHEUS_VERSION = "0.19.0";
 const RULES = ["kubePrometheus", "kubernetesControlPlane", "kubeStateMetrics", "nodeExporter"];
-const rulesUrl = (name: string) =>
-	`https://raw.githubusercontent.com/prometheus-operator/kube-prometheus/v${KUBE_PROMETHEUS_VERSION}/manifests/${name}-prometheusRule.yaml`;
 
 /** The kubelet's metrics endpoints: its own, the containers' (cAdvisor), probe results, and resource usage. */
 const KUBELET_PATHS = ["/metrics", "/metrics/cadvisor", "/metrics/probes", "/metrics/resource"];
@@ -124,6 +121,6 @@ export class MetricsChart extends Chart {
 
 		this.controlPlane = new ControlPlaneMonitors(this, "control-plane");
 
-		this.rules = RULES.map((name) => new Include(this, `rules-${name}`, { url: rulesUrl(name) }));
+		this.rules = RULES.map((name) => kubePrometheusRules(this, `rules-${name}`, name));
 	}
 }
