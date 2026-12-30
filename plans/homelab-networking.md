@@ -34,20 +34,20 @@ Depends on: none
 
 Alchemy runs occasionally, by hand for now and on a schedule later. So it owns what only changes when the edge changes and has to exist whether the homelab is up or not. Whatever changes with the apps or with people is in the homelab, on regular deploys.
 
-| Piece                                                                   | Where                       | Why                                                                                                                    |
-| ----------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Droplet, volume, reserved IP, firewall, uptime checks                   | Alchemy                     | Only change with the edge                                                                                              |
-| NetBird account settings (group sync, the `groups` claim, login expiry) | Alchemy                     | Set once; part of how the VPN server works                                                                             |
-| Pocket ID as NetBird's identity provider                                | Alchemy                     | Set once. The client is created in the homelab (pocket-id-operator); its ID and secret reach Alchemy through 1Password |
-| NetBird's `edge` and `homelab` groups, the `monitoring` → `edge` policy | Alchemy                     | Belong to the VPS, and aren't Pocket ID groups, so code can create them                                                |
-| A NetBird service user and token for the homelab                        | Alchemy                     | So the homelab never holds the Droplet's bootstrap token. Written to 1Password                                         |
-| Cloudflare tunnel                                                       | Alchemy                     | Created once and rarely changed. Its token is written to 1Password for `cloudflared`                                   |
-| Public DNS (the wildcard, `netbird.<domain>`)                           | homelab, external-dns       | Records follow the Gateways; the wildcard's target is the tunnel                                                       |
-| Networks and access policies from Pocket ID groups                      | homelab, a small reconciler | Change when groups change; generated from `IdPGroup`                                                                   |
-| Setup keys for the routing peers and Prometheus                         | homelab, NetBird's operator | Land straight in Kubernetes Secrets                                                                                    |
-| Routing peers' nameservers                                              | homelab, the reconciler     | The peers are in the cluster for now; they may move with them to the dedicated device                                  |
+| Piece                                                                                 | Where                       | Why                                                                                                                    |
+| ------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Droplet, volume, reserved IP, firewall, uptime checks                                 | Alchemy                     | Only change with the edge                                                                                              |
+| NetBird account settings (group sync, the `groups` claim, login expiry)               | Alchemy                     | Set once; part of how the VPN server works                                                                             |
+| Pocket ID as NetBird's identity provider                                              | Alchemy                     | Set once. The client is created in the homelab (pocket-id-operator); its ID and secret reach Alchemy through 1Password |
+| NetBird's `edge`, `monitoring` and `homelab` groups, the `monitoring` → `edge` policy | Alchemy                     | Belong to the VPS, and aren't Pocket ID groups, so code can create them                                                |
+| A NetBird service user and token for the homelab                                      | Alchemy                     | So the homelab never holds the Droplet's bootstrap token. Written to 1Password                                         |
+| Cloudflare tunnel                                                                     | Alchemy                     | Created once and rarely changed. Its token is written to 1Password for `cloudflared`                                   |
+| Public DNS (the wildcard, `netbird.<domain>`)                                         | homelab, external-dns       | Records follow the Gateways; the wildcard's target is the tunnel                                                       |
+| Networks and access policies from Pocket ID groups                                    | homelab, a small reconciler | Change when groups change; generated from `IdPGroup`                                                                   |
+| Setup keys for the routing peers and Prometheus                                       | homelab, NetBird's operator | Land straight in Kubernetes Secrets                                                                                    |
+| Routing peers' nameservers                                                            | homelab, the reconciler     | The peers are in the cluster for now; they may move with them to the dedicated device                                  |
 
-Writing to 1Password: Alchemy writes the tunnel's token, the homelab's NetBird token and the Pocket ID client it reads come back the other way. Alchemy's 1Password package only reads, so a small custom resource writes items with 1Password's SDK. The Droplet writes one item, its own NetBird token, at first boot (see Bootstrap).
+**1Password in between:** Alchemy writes the tunnel's token and the homelab's NetBird token, and reads the Pocket ID client that the homelab pushes. Alchemy's 1Password package only reads, so a small custom resource writes items with 1Password's SDK. The Droplet writes one item, its own NetBird token, at first boot (see Bootstrap).
 
 ### One Envoy, two Gateways per public app
 
@@ -97,7 +97,7 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
     - It reads the `public` Gateways. The catch-all's `*.<domain>` becomes a proxied wildcard CNAME to the tunnel (`<tunnel ID>.cfargotunnel.com`, from the target annotation, with the tunnel ID in the config).
     - `netbird.<domain>` is a DNS-only A record to the reserved IP, from a `DNSEndpoint` (the reserved IP is in the config too).
     - With the homelab down, the records stay in Cloudflare, so the VPN keeps resolving.
-    - Its Cloudflare token can only edit DNS in that zone, from the 1Password item `cloudflare-dns-token`.
+    - It uses the existing `cloudflare-token` (cert-manager's, which already edits DNS in that zone), copied into its namespace.
 - **Pods** resolve app hostnames through the node's resolver, which is UniFi, so they get the LAN IP, and Cilium handles it in-cluster. Nothing else is needed (the k3s-only `coredns-custom` trick doesn't apply).
 - **Local clusters** keep their `*.k3d.hamishwhc.com` → 127.0.0.1 names, with external-dns off.
 
@@ -174,7 +174,7 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
 - **Bootstrap, headless:**
     - On the first boot (no database on the volume yet), cloud-init starts `netbird-server` with `NB_SETUP_PAT_ENABLED` and calls `POST /api/setup` over the compose network before starting Traefik, so nothing outside can reach the unauthenticated setup endpoint first. That creates the owner account (the local fallback) and a short-lived token.
     - With that token it creates a service user for Alchemy, and writes the service user's token to the `edge` vault. So the Droplet's 1Password token can write to that vault, and only that one. Only the Droplet ever has the bootstrap token, so this step can't happen anywhere else.
-    - Alchemy's NetBird resources (account settings, the Pocket ID provider, the `edge` and `homelab` groups, the monitoring policy, the homelab's service user) are a small custom provider over NetBird's REST API, like alchemy-unifi. It reads the token from 1Password, waiting for it on the first deploy.
+    - Alchemy's NetBird resources (account settings, the Pocket ID provider, the `edge`, `monitoring` and `homelab` groups, the monitoring policy, the homelab's service user) are a small custom provider over NetBird's REST API, like alchemy-unifi. It reads the token from 1Password, waiting for it on the first deploy.
     - The homelab's NetBird operator and reconciler use the homelab's own service user, whose token Alchemy writes to 1Password.
 - **No clickops:** the tunnel comes through Cloudflare's API, NetBird through its own, and the DNS records from external-dns.
 - **Secrets:**
@@ -244,7 +244,6 @@ RootConstruct ("default")
 │  ├─ externalDNS: ExternalDNSChart ("external-dns")   [ns external-dns, real cluster only]
 │  │  ├─ unifiApiKey: SharedSecret ("unifi-api-key")
 │  │  ├─ unifi: HelmRelease ("unifi")              // webhook sidecar; lan Gateways → their address
-│  │  ├─ cloudflareToken: SharedSecret ("cloudflare-dns-token")
 │  │  ├─ cloudflare: HelmRelease ("cloudflare")    // public Gateways → the tunnel, proxied
 │  │  └─ netbird: DNSEndpoint ("netbird")          // netbird.<domain> → the reserved IP, DNS-only
 │  └─ cloudflareTunnel: CloudflareTunnelChart ("cloudflare-tunnel")   [ns cloudflare-tunnel, real cluster only]
