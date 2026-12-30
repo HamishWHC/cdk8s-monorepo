@@ -15,6 +15,7 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [x] Reloader
 - [ ] Backups and NAS storage: see "Once the NAS is ready"
 - [ ] external-dns: UniFi (internal names) and Cloudflare (public names)
+- [ ] LAN and public gateways: a LAN gateway on its own LoadBalancer IP for apps only the house reaches, and a public one that the router forwards (or a tunnel reaches), with each `HTTPGateway` choosing. Pairs with external-dns's UniFi/Cloudflare split. Pods resolving apps' hostnames also need to reach them (a working CoreDNS rewrite or external-dns), since Talos's CoreDNS doesn't load k3s's `coredns-custom`
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
 - [x] Identity: Pocket ID, `OIDCClient` and `SSOGate` (docs/identity.md)
