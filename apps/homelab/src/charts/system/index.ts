@@ -15,8 +15,10 @@ import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
 import { PKIChart } from "./pki";
 import { PocketIDOperatorChart } from "./pocket-id-operator";
+import { PrometheusOperatorChart } from "./prometheus-operator";
 import { ReloaderChart } from "./reloader";
 import { after } from "../../constructs/helm-release";
+import { getConfig } from "../../schema/config";
 import { isLocal } from "../../utils/environment";
 import type { IConstruct } from "constructs";
 
@@ -27,6 +29,8 @@ export interface SystemChartsConstructProps {
 export class SystemChartsConstruct extends Construct {
 	namespaces: NamespacesChart;
 	flux: FluxChart;
+	/** Only with `features.monitoring`. */
+	prometheusOperator?: PrometheusOperatorChart;
 	dnsOverrides: DNSOverridesChart;
 	cilium: CiliumChart;
 	openebs: OpenEBSChart;
@@ -52,8 +56,18 @@ export class SystemChartsConstruct extends Construct {
 
 		this.namespaces = new NamespacesChart(this, "namespaces", props.defaultChartProps ?? {});
 		this.flux = new FluxChart(this, "flux", { ...props.defaultChartProps, namespace: "flux-system" });
+		// Before everything that adds ServiceMonitors and the like, so their releases can wait for its CRDs.
+		if (getConfig(this).features.monitoring.enable) {
+			this.prometheusOperator = new PrometheusOperatorChart(this, "prometheus-operator", {
+				...props.defaultChartProps,
+				namespace: "monitoring",
+			});
+		}
 		this.dnsOverrides = new DNSOverridesChart(this, "dns-overrides", { ...props.defaultChartProps });
-		this.cilium = new CiliumChart(this, "cilium", { ...props.defaultChartProps });
+		this.cilium = new CiliumChart(this, "cilium", {
+			...props.defaultChartProps,
+			monitoringCRDs: this.prometheusOperator?.crds,
+		});
 		this.openebs = new OpenEBSChart(this, "openebs", { ...props.defaultChartProps });
 
 		this.cloudflare = new CloudflareChart(this, "cloudflare", { ...props.defaultChartProps });
@@ -117,5 +131,8 @@ export class SystemChartsConstruct extends Construct {
 			after(this.longhorn.release, root, (object) => object.apiGroup === "longhorn.io");
 		}
 		after(this.externalSecrets.release, root, (object) => object.apiGroup.endsWith("external-secrets.io"));
+		if (this.prometheusOperator) {
+			after(this.prometheusOperator.crds, root, (object) => object.apiGroup === "monitoring.coreos.com");
+		}
 	}
 }
