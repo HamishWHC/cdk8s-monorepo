@@ -2,6 +2,7 @@ import { Chart, JsonPatch } from "cdk8s";
 import { Construct } from "constructs";
 import {
 	EnvoyProxy,
+	EnvoyProxySpecProviderKubernetesEnvoyServiceExternalTrafficPolicy,
 	EnvoyProxySpecProviderKubernetesEnvoyServiceType,
 	EnvoyProxySpecProviderType,
 	EnvoyProxySpecTelemetryAccessLogSettingsFormatType,
@@ -30,9 +31,12 @@ export function envoyContainerPort(port: number) {
 	return port < 1024 ? port + 10000 : port;
 }
 
-/** The gateway class every `VirtualHost` uses: one Envoy, merging all their Gateways, on a LoadBalancer Service. */
+/**
+ * The gateway class every `VirtualHost` uses: an Envoy on every node, merging all their Gateways, behind one
+ * LoadBalancer Service.
+ */
 export class EnvoyGatewayClass extends Construct {
-	deploymentRef: { name: string; namespace?: string };
+	daemonSetRef: { name: string; namespace?: string };
 	serviceRef: { name: string; namespace?: string };
 
 	envoyProxyConfiguration: EnvoyProxy;
@@ -43,7 +47,7 @@ export class EnvoyGatewayClass extends Construct {
 	constructor(scope: Construct, id: string) {
 		super(scope, id);
 
-		this.deploymentRef = this.serviceRef = {
+		this.daemonSetRef = this.serviceRef = {
 			name: generateName(this, "default"),
 			namespace: Chart.of(this).namespace,
 		};
@@ -53,12 +57,18 @@ export class EnvoyGatewayClass extends Construct {
 				provider: {
 					type: EnvoyProxySpecProviderType.KUBERNETES,
 					kubernetes: {
-						envoyDeployment: {
-							name: this.deploymentRef.name,
+						// An Envoy on every node, so the Service can keep `externalTrafficPolicy: Local`: whichever node
+						// answers for the LoadBalancer address (L2 announcements) has an Envoy, which then sees the client's
+						// address. With `Cluster`, traffic to another node's Envoy is SNATed. Cilium's L2 announcements
+						// otherwise refuse `Local`, since a node without the Service's pods would drop the traffic.
+						envoyDaemonSet: {
+							name: this.daemonSetRef.name,
 						},
 						envoyService: {
 							name: this.serviceRef.name,
 							type: EnvoyProxySpecProviderKubernetesEnvoyServiceType.LOAD_BALANCER,
+							externalTrafficPolicy:
+								EnvoyProxySpecProviderKubernetesEnvoyServiceExternalTrafficPolicy.LOCAL,
 						},
 					},
 				},
