@@ -1,4 +1,4 @@
-import { Chart } from "cdk8s";
+import { Chart, Include } from "cdk8s";
 import type { Construct } from "constructs";
 import { getSystemCharts } from "..";
 import { ControlPlaneMonitors } from "../../constructs/control-plane-monitors";
@@ -16,6 +16,17 @@ const PROMETHEUS_COMMUNITY = "https://prometheus-community.github.io/helm-charts
 const KUBE_STATE_METRICS_VERSION = "9.2.0";
 const NODE_EXPORTER_VERSION = "6.0.1";
 
+/**
+ * kube-prometheus's rendering of the monitoring mixins' alerts and recording rules (Kubernetes, kube-state-metrics,
+ * node-exporter, and the general ones such as `Watchdog` and `TargetDown`). They select targets by `job`, which is why
+ * the jobs here are named as kube-prometheus names them. Prometheus's, the operator's and Alertmanager's own rules
+ * come with their monitors.
+ */
+const KUBE_PROMETHEUS_VERSION = "0.19.0";
+const RULES = ["kubePrometheus", "kubernetesControlPlane", "kubeStateMetrics", "nodeExporter"];
+const rulesUrl = (name: string) =>
+	`https://raw.githubusercontent.com/prometheus-operator/kube-prometheus/v${KUBE_PROMETHEUS_VERSION}/manifests/${name}-prometheusRule.yaml`;
+
 /** The kubelet's metrics endpoints: its own, the containers' (cAdvisor), probe results, and resource usage. */
 const KUBELET_PATHS = ["/metrics", "/metrics/cadvisor", "/metrics/probes", "/metrics/resource"];
 
@@ -29,6 +40,7 @@ export class MetricsChart extends Chart {
 	nodeExporter: HelmRelease;
 	kubelet: ServiceMonitor;
 	controlPlane: ControlPlaneMonitors;
+	rules: Include[];
 
 	constructor(scope: Construct, id: string, props: NamespacedChartProps) {
 		super(scope, id, props);
@@ -58,7 +70,11 @@ export class MetricsChart extends Chart {
 			version: NODE_EXPORTER_VERSION,
 			releaseName: "node-exporter",
 			dependsOn: [operator.crds],
-			values: { prometheus: { monitor: { enabled: true } } },
+			values: {
+				// The job is the `app.kubernetes.io/name` label: `node-exporter`, as the rules expect.
+				nameOverride: "node-exporter",
+				prometheus: { monitor: { enabled: true } },
+			},
 		});
 
 		// The operator keeps the `kubelet` Service's endpoints pointing at every node (`--kubelet-service`).
@@ -91,5 +107,7 @@ export class MetricsChart extends Chart {
 		});
 
 		this.controlPlane = new ControlPlaneMonitors(this, "control-plane");
+
+		this.rules = RULES.map((name) => new Include(this, `rules-${name}`, { url: rulesUrl(name) }));
 	}
 }
