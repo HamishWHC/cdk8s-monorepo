@@ -18,9 +18,10 @@ Depends on: none
 - **LAN devices resolve every app hostname, LAN-only or public, to private IPs**, from records in UniFi's DNS that external-dns manages.
 - **Public DNS is a wildcard to the tunnel.** Every name resolves, so public DNS doesn't reveal which apps exist, and LAN-only names reach the "LAN or VPN only" page.
 - **One Envoy, two kinds of Gateway** (`lan` and `public`), not vhosts alone (see below).
-- **The gateway's LAN IP comes from a Cilium LB IPAM pool range.** DNS follows whatever it's given; nothing is pinned.
+- **The gateway's LAN IP comes from a Cilium LB IPAM pool, `192.168.2.32`–`.63`** on the Homelab network (VLAN 2). DNS follows whatever it's given; nothing is pinned.
 - **The VPN is NetBird, self-hosted on a VPS**, so Pocket ID groups drive its access policies (JWT group sync), which Headscale can't do.
-- **The VPS is deployed with [Alchemy](https://alchemy.run), from a new app `apps/edge`** (not cdk8s), with no clickops or manual steps. Alchemy is preferred, not essential.
+- **The VPS is a DigitalOcean Droplet in Sydney** (Basic 2 GB, about A$18.47 a month), for now.
+- **It's deployed with [Alchemy](https://alchemy.run), from a new app `apps/edge`** (not cdk8s), with no clickops or manual steps. Alchemy's state is in its Cloudflare state store (`Cloudflare.state()`), since there's no DigitalOcean one.
 - **Game servers come later**, on the same VPS (Pangolin or frp for raw TCP and UDP). How they're addressed depends on Gameplane, which will manage them.
 - **UniFi Teleport is the fallback** when the whole homelab is down.
 - **Not Cloudflare Containers:** they only take HTTP through Workers (no inbound TCP or UDP), lose their disk when idle, and sleep.
@@ -49,11 +50,23 @@ So there's one Envoy fleet (the one gateway class, `mergeGateways`), with two ki
 ### The gateway's LAN address
 
 - **Real cluster:** Cilium LB IPAM with L2 announcements.
-    - A pool range on the Homelab network, outside UniFi's DHCP range, is set in the config as `network.loadBalancerRange`. The Envoy Service gets whatever address Cilium picks.
+    - The pool is `192.168.2.32`–`.63` (`network.loadBalancerRange` in the config), on the Homelab network (VLAN 2, `192.168.2.0/24`, in home-network's `src/networks.ts`). The Envoy Service gets whatever address Cilium picks.
     - One node answers ARP for each address, failing over in about 10–20 s.
     - It needs `l2announcements.enabled`, a higher `k8sClientRateLimit` (each Service holds a lease), and the right interface regex for the R730s' NICs. It doesn't work with `externalTrafficPolicy: Local`.
     - This replaces node IPAM on the real cluster, which is the TODO already in `cilium.ts`.
 - **Local cluster:** keeps node IPAM, since Docker needs it.
+
+### Changes needed in home-network
+
+The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider). Three things there conflict with this plan:
+
+1. **Homelab's DHCP range is `.6`–`.254`,** which covers the LB pool, the control-plane VIP (`.10`, which `talos/cluster.yaml` says must be outside DHCP) and the nodes. The nodes are reservations, but the VIP and the pool aren't. Fix: start Homelab's DHCP at `.64`, as Management's does. That leaves `.2`–`.31` for static addresses (VIP, nodes, the NAS) and `.32`–`.63` for LoadBalancers.
+2. **Untrusted (guests) and IoT (Open) can't reach Homelab.** With split DNS they'd resolve app hostnames to the gateway's LAN IP and be blocked, so guests on my Wi-Fi couldn't reach even the public apps. Options:
+    - allow those networks TCP 80 and 443 to the LB pool only (LAN-only apps still ask for Pocket ID);
+    - or leave them out, and they use mobile data for public apps.
+3. **Its roadmap has "local DNS policies for the homelab".** Per-app records belong to external-dns here (they change with the apps). home-network should leave them alone, or declare only static names (e.g. the NAS). The webhook's TXT ownership records keep the two apart.
+
+VPN clients reach Homelab through the NetBird routing peers, which are on Homelab themselves, so no firewall change is needed for them.
 
 ### DNS
 
@@ -103,12 +116,12 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
 | Hetzner          | Singapore | CPX12         | 1 / 2 GB   | 26.16–26.97                                   | 0.5 TB                            | A$12/TB  | Yes                                      |
 | AWS EC2          | Sydney    | t4g.small     | 2 / 2 GB   | about 30.8 (with IPv4 and an 8 GB disk)       | 100 GB                            | A$175/TB | Partly (no Elastic IP association)       |
 
-- **Recommendation: DigitalOcean SYD1, Basic 2 GB, about A$18.47.** Alchemy supports everything needed, including a reserved IP that survives the Droplet being replaced, and the traffic allowance suits relaying.
+- **Chosen: DigitalOcean SYD1, Basic 2 GB, about A$18.47**, at least for now. Alchemy supports everything needed (Droplets, volumes, reserved IPs, firewalls), including a reserved IP that survives the Droplet being replaced, and the traffic allowance suits relaying.
     - BinaryLane is half the price and Australian, but needs a custom Alchemy provider (Alchemy supports them: `reconcile`, `delete` and `list` over its REST API), and IP portability is unknown.
     - OVH's 500 GB cap rules it out for game relaying.
 - **Resources:**
     - A Droplet, a reserved IP, and a firewall allowing TCP 80 and 443 and NetBird's UDP ports (3478 and the relay), and later game ports.
-    - A block-storage volume for NetBird's database, so a replaced Droplet keeps it, if Alchemy's DigitalOcean provider has volumes. Otherwise backups to R2.
+    - A block-storage volume for NetBird's database, so a replaced Droplet keeps it.
     - An SSH key.
 - **Software:**
     - cloud-init installs Docker. Each deploy copies the compose and config files, rendered in TypeScript, over SSH, and runs `docker compose up -d`. That step is imperative, but idempotent.
@@ -119,7 +132,7 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
 - **Secrets:**
     - The DigitalOcean and Cloudflare tokens come from 1Password through secretspec, like the homelab.
     - What the cluster needs (the tunnel's credentials, the setup key) is pushed to 1Password, where ESO and the Talos render read it.
-- **Alchemy state** holds the servers' SSH keys, so it goes in Alchemy's remote state store on Cloudflare, not in the repo.
+- **Alchemy state** holds the servers' SSH keys, so it goes in `Cloudflare.state()`, not in the repo. Alchemy has no DigitalOcean state store.
 
 ### Later: game servers
 
@@ -179,18 +192,19 @@ Stack ("edge")
 
 1. **Verify:**
     - my UniFi Network version (≥ 9, tested on 10.x);
-    - Alchemy's DigitalOcean provider (volumes) and Cloudflare provider (tunnels, records);
+    - Alchemy's Cloudflare provider (tunnels, records);
     - NetBird's headless setup through its API, and a local fallback account.
-2. **`HTTPGateway` `access`,** the `lan` and `public` Gateways, the LAN-only catch-all and the 8443 policy. Tested locally.
-3. **Cilium LB IPAM and L2 announcements** on the real cluster. Node IPAM stays locally.
-4. **external-dns with UniFi.** You create `unifi-api-key`.
-5. **`apps/edge`:** Alchemy, the Cloudflare tunnel and DNS records. Then the `cloudflared` chart in the homelab. Pocket ID goes public.
-6. **`apps/edge`:** the DigitalOcean Droplet and NetBird.
-7. **The Talos `netbird` extension** on every node.
-8. **Docs:** `docs/networking.md` and the edge app's README. Then delete this plan.
+2. **home-network:** Homelab's DHCP from `.64`, and the guest/IoT decision (see "Changes needed in home-network"). That's your live network: you deploy it.
+3. **`HTTPGateway` `access`,** the `lan` and `public` Gateways, the LAN-only catch-all and the 8443 policy. Tested locally.
+4. **Cilium LB IPAM and L2 announcements** on the real cluster. Node IPAM stays locally.
+5. **external-dns with UniFi.** You create `unifi-api-key`.
+6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and DNS records. Then the `cloudflared` chart in the homelab. Pocket ID goes public.
+7. **`apps/edge`:** the DigitalOcean Droplet and NetBird.
+8. **The Talos `netbird` extension** on every node.
+9. **Docs:** `docs/networking.md` and the edge app's README. Then delete this plan.
 
-- Steps 5–6 create real resources, and step 6 is billed: you run `alchemy deploy` (or I do, when you say so).
-- Steps 3, 4, 5's chart and 7 only show on the real cluster: you apply them (`just talos-apply`, `just deploy`) when the servers are up.
+- Steps 6–7 create real resources, and step 7 is billed: you run `alchemy deploy` (or I do, when you say so).
+- Steps 4, 5, 6's chart and 8 only show on the real cluster: you apply them (`just talos-apply`, `just deploy`) when the servers are up.
 
 ## Alternatives considered
 
@@ -207,8 +221,7 @@ Stack ("edge")
 
 ## Open questions
 
-- VPS: DigitalOcean (A$18.47, Alchemy supports it), or BinaryLane (A$9.80, needs a custom Alchemy provider)?
-- The LB IPAM range, and is the Homelab network still 192.168.2.0/24 on its own VLAN?
+- Guests (Untrusted) and IoT (Open) on the LAN: allow them TCP 80 and 443 to the LB pool, or leave them out?
 
 ## Done when
 
