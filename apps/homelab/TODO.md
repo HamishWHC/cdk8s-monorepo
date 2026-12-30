@@ -20,6 +20,7 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
 - [x] Identity: Pocket ID, `OIDCClient` and `SSOGate` (docs/identity.md)
 - [ ] Dev/staging clusters (deciding)
+- [ ] Renovate: PRs for chart, image and Talos versions, and the edge VPS's images
 - [ ] Move the homelab (and the edge app) out of this monorepo into its own repo (plan to write)
 
 ## Once the NAS is ready
