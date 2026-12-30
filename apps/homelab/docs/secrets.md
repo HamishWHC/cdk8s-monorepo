@@ -38,10 +38,16 @@ Three constructs, all with `secretName`, `keyRef(key)` (for raw specs and CRDs) 
 
 The hand-kept items so far:
 
-| Item               | Fields                           | Used by                                                                    |
-| ------------------ | -------------------------------- | -------------------------------------------------------------------------- |
-| `cloudflare-token` | `apiToken`                       | cert-manager's ACME DNS-01 challenges (`charts/system/cloudflare.ts`)      |
-| `barman-cloud-s3`  | `accessKeyId`, `secretAccessKey` | database backups, when the config has a backup target (`docs/postgres.md`) |
+| Item               | Fields                           | Used by                                                                                            |
+| ------------------ | -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `cloudflare-token` | `apiToken`                       | cert-manager's ACME DNS-01 challenges (`charts/system/cloudflare.ts`), and the public external-dns |
+| `barman-cloud-s3`  | `accessKeyId`, `secretAccessKey` | database backups, when the config has a backup target (`docs/postgres.md`)                         |
+
+One item isn't kept by hand but written by apps/edge's deploy script (`pnpm run deploy` there), from the edge's Alchemy stack:
+
+| Item                | Fields              | Used by                                                                                          |
+| ------------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
+| `cloudflare-tunnel` | `token`, `tunnelId` | `cloudflared` (`charts/system/cloudflare-tunnel.ts`) and the public external-dns's record target |
 
 A pushed item is a **Server** item in `Homelab`, titled `<namespace>/<name>`, tagged `homelab`, `generated` and `ns:<namespace>`, with one concealed field per key. Editing a field changes the cluster's value at the next refresh (24 hours, or sooner by forcing one). Deleting the item makes the next push create it with the current values.
 

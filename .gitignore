@@ -7,6 +7,9 @@ dist/
 *.tgz
 *.tsbuildinfo
 
+# Alchemy (apps/edge)
+.alchemy/
+
 # Environment
 .env
 .env.*

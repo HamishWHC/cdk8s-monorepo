@@ -5,16 +5,19 @@ import { CertManagerChart } from "./cert-manager";
 import { CertificateStoreChart } from "./certificate-store";
 import { CiliumChart } from "./cilium";
 import { CloudflareChart } from "./cloudflare";
+import { CloudflareTunnelChart } from "./cloudflare-tunnel";
 import { CNPGChart } from "./cnpg";
 import { EnvoyGatewayChart } from "./envoy-gateway";
 import { ExternalSecretsChart } from "./external-secrets";
 import { FluxChart } from "./flux";
+import { LANDNSChart } from "./lan-dns";
 import { LonghornChart } from "./longhorn";
 import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
 import { PKIChart } from "./pki";
 import { PocketIDOperatorChart } from "./pocket-id-operator";
 import { PrometheusOperatorChart } from "./prometheus-operator";
+import { PublicDNSChart } from "./public-dns";
 import { ReloaderChart } from "./reloader";
 import { after } from "../../constructs/helm-release";
 import { getConfig } from "../../schema/config";
@@ -40,6 +43,10 @@ export class SystemChartsConstruct extends Construct {
 	certificateStore: CertificateStoreChart;
 
 	envoyGateway: EnvoyGatewayChart;
+	lanDNS: LANDNSChart;
+	/** With `publicAccess` (the real cluster): the tunnel and the public records. */
+	cloudflareTunnel?: CloudflareTunnelChart;
+	publicDNS?: PublicDNSChart;
 
 	longhorn?: LonghornChart;
 	cnpg: CNPGChart;
@@ -91,7 +98,24 @@ export class SystemChartsConstruct extends Construct {
 			namespace: "envoy-gateway-system",
 		});
 
-		this.cilium.addGatewayAndRoute(this.envoyGateway.gatewayClass);
+		this.cilium.addVirtualHostAndRoute(this.envoyGateway.gatewayClass);
+		this.cilium.addLoadBalancerPools(this.envoyGateway.gatewayClass);
+		this.lanDNS = new LANDNSChart(this, "lan-dns", {
+			...props.defaultChartProps,
+			monitoringCRDs: this.prometheusOperator?.crds,
+		});
+		if (getConfig(this).publicAccess.enable) {
+			this.cloudflareTunnel = new CloudflareTunnelChart(this, "cloudflare-tunnel", {
+				...props.defaultChartProps,
+				gatewayClass: this.envoyGateway.gatewayClass,
+			});
+			this.publicDNS = new PublicDNSChart(this, "public-dns", {
+				...props.defaultChartProps,
+				cloudflare: this.cloudflare,
+				tunnel: this.cloudflareTunnel.tunnel,
+				monitoringCRDs: this.prometheusOperator?.crds,
+			});
+		}
 
 		// Longhorn can't run in Talos-in-Docker; local clusters get a hostpath `replicated` class (openebs.ts).
 		if (!isLocal(this)) {

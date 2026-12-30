@@ -19,7 +19,8 @@
 //     },
 // };
 
-const LABEL_BASE = "kube.homelab.hamishwhc.com";
+/** The prefix of this app's own labels. */
+export const LABEL_BASE = "kube.homelab.hamishwhc.com";
 
 export const commonLabels = {
 	cdk: () => ({ [`${LABEL_BASE}/cdk8s-managed`]: "true" as const }),

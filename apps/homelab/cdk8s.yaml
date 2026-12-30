@@ -12,3 +12,8 @@ imports:
   - https://raw.githubusercontent.com/external-secrets/external-secrets/v3.0.0/deploy/crds/bundle.yaml
   - https://github.com/aclerici38/pocket-id-operator/releases/download/v1.3.0/crds.yaml
   - https://github.com/prometheus-operator/prometheus-operator/releases/download/v0.96.0/stripped-down-crds.yaml
+  - https://raw.githubusercontent.com/kubernetes-sigs/external-dns/v0.24.0/config/crd/standard/dnsendpoints.externaldns.k8s.io.yaml
+  # Each Cilium CRD is a separate file, and they'd all generate cilium.io.ts, so each gets a prefix (<prefix>-cilium.io.ts).
+  - network-policy:=https://raw.githubusercontent.com/cilium/cilium/v1.20.6/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumnetworkpolicies.yaml
+  - lb-ipam:=https://raw.githubusercontent.com/cilium/cilium/v1.20.6/pkg/k8s/apis/cilium.io/client/crds/v2/ciliumloadbalancerippools.yaml
+  - l2-announcement:=https://raw.githubusercontent.com/cilium/cilium/v1.20.6/pkg/k8s/apis/cilium.io/client/crds/v2alpha1/ciliuml2announcementpolicies.yaml

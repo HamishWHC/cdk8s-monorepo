@@ -1,0 +1,5 @@
+{
+	"$schema": "https://json.schemastore.org/tsconfig",
+	"extends": "../../tsconfig.base.json",
+	"include": ["alchemy.run.ts", "src/**/*.ts", "scripts/**/*.ts"]
+}

@@ -10,7 +10,16 @@ import { ACMEConfig, DomainConfig } from "./dns";
 import { featureToggle } from "./utils";
 
 export const Config = z.object({
-	dns: featureToggle({}),
+	publicAccess: featureToggle({
+		lanOnlyPage: z
+			.boolean()
+			.default(true)
+			.describe(
+				'Whether LAN-only apps also get a public DNS record to the tunnel, where they answer with the "LAN or VPN only" page, so someone outside sees why it doesn\'t work rather than "not found". `VirtualHost`\'s `lanOnlyPage` overrides it per app.',
+			),
+	}).describe(
+		"Access from outside: the Cloudflare tunnel, public DNS records (public apps, and LAN-only apps' pages), and the public Gateways they reach. Needs the tunnel's 1Password item, which apps/edge's deploy writes.",
+	),
 	acme: ACMEConfig,
 	domains: z.object({
 		main: DomainConfig,
@@ -55,6 +64,32 @@ export const Config = z.object({
 		.describe(
 			"Where databases back up to. Without it, nothing backs up. Credentials are the 1Password item barman-cloud-s3.",
 		),
+	network: z
+		.object({
+			loadBalancer: z
+				.object({
+					range: z.object({ start: z.ipv4(), stop: z.ipv4() }),
+					gatewayAddress: z
+						.ipv4()
+						.describe("The Envoy Service's address, in its own one-address pool, within `range`"),
+					dnsAddress: z
+						.ipv4()
+						.describe(
+							"The LAN DNS server's address (BIND, authoritative for the main domain), within `range`: UniFi forwards the domain here",
+						),
+					interfaces: z
+						.array(z.string())
+						.min(1)
+						.describe(
+							"Regular expressions for the kernel names of the links to announce on (not Talos's link aliases)",
+						),
+				})
+				.optional()
+				.describe(
+					"LoadBalancer addresses from Cilium's LB IPAM, announced with ARP (L2 announcements). Without it, LoadBalancer Services get node addresses (node IPAM), as the local cluster needs.",
+				),
+		})
+		.prefault({}),
 	features: z
 		.object({
 			monitoring: featureToggle({}),

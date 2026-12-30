@@ -31,8 +31,6 @@ export class ACMEChart extends Chart {
 		const config = getConfig(this);
 
 		if (config.acme.enable) {
-			assert(config.dns.enable, "DNS must be enabled in order to use ACME.");
-
 			const { email, server } = config.acme;
 			const privateKeySecretName = generateName(this, "private-key");
 			this.privateKeySecret = Secret.fromSecretName(this, "private-key", privateKeySecretName);

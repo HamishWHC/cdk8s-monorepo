@@ -5,7 +5,7 @@ domains:
     credentials:
       provider: cloudflare
       zoneId: $MAIN_ZONE_ID
-dns:
+publicAccess:
   enable: true
 acme:
   enable: true
@@ -19,6 +19,17 @@ identity:
     username: hamish
     email: hamish@hamishwhc.com
     firstName: Hamish
+network:
+  loadBalancer:
+    # On the Homelab network (VLAN 2), below its DHCP range (home-network's src/networks.ts).
+    range:
+      start: 192.168.2.32
+      stop: 192.168.2.63
+    gatewayAddress: 192.168.2.32
+    # home-network forwards the main domain here.
+    dnsAddress: 192.168.2.33
+    # TODO: the lan link's kernel name (talos/patches/metal.yaml's LinkAliasConfig), read from a node.
+    interfaces: ["^eno1$"]
 images:
   destination: registry.homelab.hamishwhc.com
 features:

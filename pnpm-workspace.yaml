@@ -27,6 +27,12 @@ catalog:
 allowBuilds:
   esbuild: true
   lefthook: true
+  # Cloudflare's local Workers runtime, for `alchemy dev`, which apps/edge doesn't use.
+  workerd: false
 versioning:
   changelog:
     storage: repository
+minimumReleaseAgeExclude:
+  - "@effect/platform-node-shared@4.2.3"
+  - "@effect/platform-node@4.2.3"
+  - effect@4.2.3

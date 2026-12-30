@@ -92,10 +92,15 @@ export class RootConstruct extends Construct {
 			});
 		}
 
-		// The gateways are system charts, and Alloy, which receives traces, only exists once the core charts do.
+		// The gateways and the tunnel are system charts, and Alloy, which receives traces, and Prometheus only exist once
+		// the core charts do.
+		const gateways = this.system.envoyGateway;
 		if (this.core.logs) {
-			const gateways = this.system.envoyGateway;
 			gateways.traceTo(this.core.logs.otlpServiceRefFrom(gateways.namespace ?? "default"));
+		}
+		if (this.core.metrics) {
+			gateways.allowScrapesFrom(this.core.metrics.prometheus.pods);
+			this.system.cloudflareTunnel?.allowScrapesFrom(this.core.metrics.prometheus.pods);
 		}
 
 		this.imageBuilder = new ImageBuilder(this, "kbld-config", defaultChartProps);

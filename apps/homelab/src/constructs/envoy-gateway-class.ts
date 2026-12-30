@@ -2,6 +2,7 @@ import { Chart, JsonPatch } from "cdk8s";
 import { Construct } from "constructs";
 import {
 	EnvoyProxy,
+	EnvoyProxySpecProviderKubernetesEnvoyServiceExternalTrafficPolicy,
 	EnvoyProxySpecProviderKubernetesEnvoyServiceType,
 	EnvoyProxySpecProviderType,
 	EnvoyProxySpecTelemetryAccessLogSettingsFormatType,
@@ -17,18 +18,36 @@ export interface OTLPServiceRef {
 	namespace: string;
 	port: number;
 }
-/** The gateway class every `HTTPGateway` uses: one Envoy, merging all their Gateways, on a LoadBalancer Service. */
+/**
+ * The port of every public Gateway's listeners. Merged Gateways share one Service, so it's open on the LAN address
+ * too: a `CiliumNetworkPolicy` on the Envoy pods only lets the tunnel's pods reach it.
+ */
+export const PUBLIC_PORT = 8443;
+/** The ports of every LAN Gateway's listeners (`VirtualHost`'s defaults). */
+export const LAN_PORTS = [80, 443];
+
+/** The port Envoy listens on inside its pod for a listener's port: Envoy Gateway moves privileged ports up by 10000. */
+export function envoyContainerPort(port: number) {
+	return port < 1024 ? port + 10000 : port;
+}
+
+/**
+ * The gateway class every `VirtualHost` uses: an Envoy on every node, merging all their Gateways, behind one
+ * LoadBalancer Service.
+ */
 export class EnvoyGatewayClass extends Construct {
-	deploymentRef: { name: string; namespace?: string };
+	daemonSetRef: { name: string; namespace?: string };
 	serviceRef: { name: string; namespace?: string };
 
 	envoyProxyConfiguration: EnvoyProxy;
 	gatewayClass: GatewayClass;
+	/** The label Envoy Gateway puts on the class's Envoy pods and its Service. */
+	readonly ownerLabel: { key: string; value: string };
 
 	constructor(scope: Construct, id: string) {
 		super(scope, id);
 
-		this.deploymentRef = this.serviceRef = {
+		this.daemonSetRef = this.serviceRef = {
 			name: generateName(this, "default"),
 			namespace: Chart.of(this).namespace,
 		};
@@ -38,12 +57,18 @@ export class EnvoyGatewayClass extends Construct {
 				provider: {
 					type: EnvoyProxySpecProviderType.KUBERNETES,
 					kubernetes: {
-						envoyDeployment: {
-							name: this.deploymentRef.name,
+						// An Envoy on every node, so the Service can keep `externalTrafficPolicy: Local`: whichever node
+						// answers for the LoadBalancer address (L2 announcements) has an Envoy, which then sees the client's
+						// address. With `Cluster`, traffic to another node's Envoy is SNATed. Cilium's L2 announcements
+						// otherwise refuse `Local`, since a node without the Service's pods would drop the traffic.
+						envoyDaemonSet: {
+							name: this.daemonSetRef.name,
 						},
 						envoyService: {
 							name: this.serviceRef.name,
 							type: EnvoyProxySpecProviderKubernetesEnvoyServiceType.LOAD_BALANCER,
+							externalTrafficPolicy:
+								EnvoyProxySpecProviderKubernetesEnvoyServiceExternalTrafficPolicy.LOCAL,
 						},
 					},
 				},
@@ -87,6 +112,7 @@ export class EnvoyGatewayClass extends Construct {
 				},
 			},
 		});
+		this.ownerLabel = { key: "gateway.envoyproxy.io/owning-gatewayclass", value: this.gatewayClass.name };
 	}
 
 	/**

@@ -2,8 +2,13 @@ import { Chart, type ChartProps } from "cdk8s";
 import { Construct } from "constructs";
 import type { EnvoyGatewayClass } from "../../constructs/envoy-gateway-class";
 import { HelmRelease } from "../../constructs/helm-release";
-import { HTTPGateway } from "../../constructs/http-gateway";
+import { VirtualHost } from "../../constructs/virtual-host";
 import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
+import { CiliumL2AnnouncementPolicy } from "../../imports/l2-announcement-cilium.io";
+import {
+	CiliumLoadBalancerIpPool,
+	CiliumLoadBalancerIpPoolSpecServiceSelectorMatchExpressionsOperator,
+} from "../../imports/lb-ipam-cilium.io";
 import { getConfig } from "../../schema/config";
 import { makeHostname } from "../../utils/hostnames";
 import { addNamespace } from "./namespaces";
@@ -17,7 +22,11 @@ export interface CiliumChartProps extends Omit<ChartProps, "namespace"> {
 
 export class CiliumChart extends Chart {
 	release: HelmRelease;
-	gateway?: HTTPGateway;
+	/** With `network.loadBalancer`: the gateway's one-address pool, the rest of the range, and ARP announcements. */
+	gatewayPool?: CiliumLoadBalancerIpPool;
+	lbPool?: CiliumLoadBalancerIpPool;
+	l2Policy?: CiliumL2AnnouncementPolicy;
+	vhost?: VirtualHost;
 	route?: HttpRoute;
 
 	constructor(scope: Construct, id: string, { monitoringCRDs, ...props_ }: CiliumChartProps) {
@@ -27,6 +36,7 @@ export class CiliumChart extends Chart {
 
 		const {
 			features: { monitoring },
+			network: { loadBalancer },
 		} = getConfig(this);
 
 		// Cilium creates its own CRDs when it starts.
@@ -63,12 +73,12 @@ export class CiliumChart extends Chart {
 						cleanCiliumState: ["NET_ADMIN", "SYS_ADMIN", "SYS_RESOURCE"],
 					},
 				},
-				// LoadBalancer Services get node addresses (so the local cluster's published ports reach them).
-				// TODO: on the real cluster, LB IPAM with L2 announcements and a pool on the Homelab VLAN may be better.
-				nodeIPAM: {
-					enabled: true,
-				},
-				defaultLBServiceIPAM: "nodeipam",
+				// With `network.loadBalancer`, LoadBalancer Services get addresses from the pools below, announced with ARP
+				// from one node each (a lease per Service; the default 10 QPS is shared with everything else the agent
+				// does). Without it, they get node addresses, so the local cluster's published ports reach them.
+				...(loadBalancer
+					? { l2announcements: { enabled: true }, k8sClientRateLimit: { qps: 20, burst: 40 } }
+					: { nodeIPAM: { enabled: true }, defaultLBServiceIPAM: "nodeipam" }),
 				dashboards: {
 					enabled: monitoring.enable,
 					annotations: {
@@ -138,16 +148,56 @@ export class CiliumChart extends Chart {
 		});
 	}
 
-	addGatewayAndRoute(gatewayClass?: EnvoyGatewayClass) {
+	/**
+	 * With `network.loadBalancer`: the gateway's Service gets its own one-address pool (`gatewayAddress`), so the LAN
+	 * firewall can allow guests to it alone. Every other LoadBalancer Service gets the rest of the range.
+	 */
+	addLoadBalancerPools(gatewayClass: EnvoyGatewayClass) {
+		const { loadBalancer } = getConfig(this).network;
+		if (!loadBalancer) {
+			return;
+		}
+		const { range, gatewayAddress, interfaces } = loadBalancer;
+		const { key, value } = gatewayClass.ownerLabel;
+		this.gatewayPool = new CiliumLoadBalancerIpPool(this, "gateway-pool", {
+			metadata: {},
+			spec: {
+				blocks: [{ start: gatewayAddress, stop: gatewayAddress }],
+				serviceSelector: { matchLabels: { [key]: value } },
+			},
+		});
+		this.lbPool = new CiliumLoadBalancerIpPool(this, "lb-pool", {
+			metadata: {},
+			spec: {
+				// Cilium refuses overlapping pools, so this one is the range without the gateway's address.
+				blocks: rangeWithout(range, gatewayAddress),
+				serviceSelector: {
+					matchExpressions: [
+						{
+							key,
+							operator: CiliumLoadBalancerIpPoolSpecServiceSelectorMatchExpressionsOperator.NOT_IN,
+							values: [value],
+						},
+					],
+				},
+			},
+		});
+		this.l2Policy = new CiliumL2AnnouncementPolicy(this, "l2-announcements", {
+			metadata: {},
+			spec: { interfaces, loadBalancerIPs: true },
+		});
+	}
+
+	addVirtualHostAndRoute(gatewayClass?: EnvoyGatewayClass) {
 		const config = getConfig(this);
 		if (config.features.monitoring.enable) {
-			this.gateway = new HTTPGateway(this, "hubble-ui-gateway", {
+			this.vhost = new VirtualHost(this, "hubble-ui-vhost", {
 				hostnames: [makeHostname(this, "hubble", "main")],
 				gatewayClass,
 			});
 			this.route = new HttpRoute(this, "hubble-ui-route", {
 				spec: {
-					parentRefs: this.gateway.refs.https,
+					parentRefs: this.vhost.refs.https,
 					rules: [
 						{
 							backendRefs: [
@@ -163,4 +213,29 @@ export class CiliumChart extends Chart {
 			});
 		}
 	}
+}
+
+function ipv4ToNumber(ip: string) {
+	return ip.split(".").reduce((n, octet) => n * 256 + Number(octet), 0);
+}
+
+function numberToIPv4(n: number) {
+	return [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join(".");
+}
+
+/** `range`'s addresses, minus `address`, as at most two blocks. */
+export function rangeWithout(range: { start: string; stop: string }, address: string) {
+	const start = ipv4ToNumber(range.start);
+	const stop = ipv4ToNumber(range.stop);
+	const excluded = ipv4ToNumber(address);
+	if (excluded < start || excluded > stop) {
+		throw new Error(`${address} isn't in the LoadBalancer range ${range.start}–${range.stop}`);
+	}
+	const blocks: [number, number][] = [
+		[start, excluded - 1],
+		[excluded + 1, stop],
+	];
+	return blocks
+		.filter(([from, to]) => from <= to)
+		.map(([from, to]) => ({ start: numberToIPv4(from), stop: numberToIPv4(to) }));
 }

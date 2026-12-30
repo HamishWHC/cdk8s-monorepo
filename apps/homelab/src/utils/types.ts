@@ -8,3 +8,9 @@ export type InstanceOf<T> = T extends new (...args: unknown[]) => infer U ? U : 
 export type Require<T, K extends keyof T> = T & Required<Pick<T, K>>;
 
 export type NamespacedChartProps = Require<ChartProps, "namespace">;
+
+/** Pods by namespace and labels, e.g. for a network policy to allow. */
+export interface PodSelector {
+	namespace: string;
+	labels: Record<string, string>;
+}

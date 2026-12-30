@@ -8,6 +8,7 @@ import {
 	PrometheusSpecStorageVolumeClaimTemplateSpecResourcesRequests,
 } from "../imports/monitoring.coreos.com";
 import { namespaceOf } from "../charts/system/namespaces";
+import type { PodSelector } from "../utils/types";
 import { kubePrometheusRules } from "../utils/kube-prometheus";
 import type { StorageClassName } from "../utils/storage-class-names";
 
@@ -32,6 +33,8 @@ export class Prometheus extends Construct {
 	/** For Grafana and anything else that queries it. The operator creates the `prometheus-operated` Service. */
 	readonly url: string;
 	readonly remoteWriteUrl: string;
+	/** Prometheus's pods, for network policies to let it scrape. */
+	readonly pods: PodSelector;
 	serviceAccount: KubeServiceAccount;
 	clusterRole: KubeClusterRole;
 	clusterRoleBinding: KubeClusterRoleBinding;
@@ -47,6 +50,7 @@ export class Prometheus extends Construct {
 		const namespace = namespaceOf(this);
 		this.url = `http://prometheus-operated.${namespace}.svc:${PORT}`;
 		this.remoteWriteUrl = `${this.url}/api/v1/write`;
+		this.pods = { namespace, labels: { "app.kubernetes.io/name": name, "app.kubernetes.io/instance": name } };
 
 		this.serviceAccount = new KubeServiceAccount(this, "service-account", { metadata: { name } });
 		// What it needs to discover targets, and to scrape the kubelet and `/metrics` on the API server.

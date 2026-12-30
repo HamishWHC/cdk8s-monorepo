@@ -14,12 +14,15 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [x] Secrets: External Secrets Operator + 1Password (`plans/homelab-secrets.md`)
 - [x] Reloader
 - [ ] Backups and NAS storage: see "Once the NAS is ready"
-- [ ] external-dns: UniFi (internal names) and Cloudflare (public names)
-- [ ] LAN and public gateways: a LAN gateway on its own LoadBalancer IP for apps only the house reaches, and a public one that the router forwards (or a tunnel reaches), with each `HTTPGateway` choosing. Pairs with external-dns's UniFi/Cloudflare split. Pods resolving apps' hostnames also need to reach them (a working CoreDNS rewrite or external-dns), since Talos's CoreDNS doesn't load k3s's `coredns-custom`
+- [ ] external-dns: UniFi (internal names) and Cloudflare (public names) (plans/homelab-networking.md)
+- [ ] LAN and public gateways, with a "LAN or VPN only" page (plans/homelab-networking.md)
+- [ ] Allow-list network policies for every pod, ingress first (plans/homelab-network-policies.md)
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
 - [x] Identity: Pocket ID, `OIDCClient` and `SSOGate` (docs/identity.md)
 - [ ] Dev/staging clusters (deciding)
+- [ ] Renovate: PRs for chart, image and Talos versions, and the edge VPS's images
+- [ ] Move the homelab (and the edge app) out of this monorepo into its own repo (plan to write; next after networking), with a scheduled GitHub Actions `alchemy deploy` for the edge
 
 ## Once the NAS is ready
 
@@ -43,8 +46,9 @@ Everything that waits on the NAS (its S3 server and NFS shares), in rough order:
 
 ## Networking
 
-- [ ] Tailscale subnet router and exit node (deciding: Tailscale, Headscale or NetBird)
-- [ ] Tunnelling and reverse-shell receiver (deciding: frp, Pangolin, Cloudflare Tunnel)
+- [ ] VPN: subnet router and exit node (deciding: plans/homelab-networking.md)
+- [ ] Public edge tunnel and reverse-shell receiver (deciding: plans/homelab-networking.md)
+- [ ] Move the VPN routing peers off the cluster to a dedicated device (Raspberry Pi or the NAS), so the VPN survives the homelab being down
 - [ ] DNS filtering, to replace NextDNS (deciding: AdGuard Home or Blocky)
 
 ## VMs
