@@ -16,7 +16,7 @@ Depends on: none
 
 - **HTTP goes through Cloudflare Tunnel.** `cloudflared` in the cluster only connects out, so there's no origin to protect: no open ports, no origin mTLS, no firewall of Cloudflare's IPs.
 - **LAN devices resolve every app hostname, LAN-only or public, to private IPs.** UniFi forwards the homelab's domain to a BIND server in the cluster, which external-dns fills. The homelab holds no UniFi credentials.
-- **Public DNS has a record per app, no wildcard,** so a typo gets "not found" rather than the LAN-only page. Public apps' records go to the tunnel, and so do LAN-only apps' while `network.lanOnlyPage` is on (the default), so someone outside sees "LAN or VPN only" rather than a DNS error. Records can only be found by guessing or crawling: unlike certificates, they're in no public log.
+- **Public DNS has a record per app, no wildcard,** so a typo gets "not found" rather than the LAN-only page. Public apps' records go to the tunnel, and so do LAN-only apps' while `publicAccess.lanOnlyPage` is on (the default), so someone outside sees "LAN or VPN only" rather than a DNS error. Records can only be found by guessing or crawling: unlike certificates, they're in no public log.
 - **Cloudflare's edge certificates are wildcard advanced certificates** (Advanced Certificate Manager, about US$10 a month): the free one only covers one level below the zone, and names like `*.lab.home.minerva.cx` go deeper. Wildcards, not Total TLS, whose per-name certificates would list every app in Certificate Transparency logs.
 - **One Envoy, two kinds of Gateway** (`lan` and `public`), not vhosts alone (see below).
 - **LoadBalancer addresses come from Cilium LB IPAM, `192.168.2.32`–`.63`** on the Homelab network (VLAN 2). The gateway has its own one-address pool (`.32`), so guests can be allowed to it alone. DNS follows the addresses from the Gateways' status.
@@ -98,7 +98,7 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
     - One replica: while BIND restarts or the cluster is down, LAN app names don't resolve, but the apps are down then anyway. Secondary servers would fix that if it matters.
     - The image is Canonical's `ubuntu/bind9` (9.20, Ubuntu 26.04), since ISC's is amd64-only and the local cluster is arm64.
     - **Apps stay under the homelab's subdomain** when the base domain changes, so other services in the main zone are untouched. If a name must sit in the main zone, the homelab declares it as a `DNSEndpoint` so BIND knows it too. CoreDNS with etcd could fall through to public DNS instead, but it's two more stateful components.
-- **Public:** a second external-dns (`PublicDNSChart`), with the Cloudflare provider, on clusters with `dns.enable` (the real one).
+- **Public:** a second external-dns (`PublicDNSChart`), with the Cloudflare provider, on clusters with `publicAccess` (the real one).
     - Its only source is DNSEndpoints: each `VirtualHost` with a `public` Gateway (public apps, and LAN-only ones with the page) creates one for its hostnames, with no target. external-dns gives them `--default-targets`, `<tunnel ID>.cfargotunnel.com`, built in the pod from the `cloudflare-tunnel` item's `tunnelId`, so the ID is only in 1Password. Records are proxied (`--cloudflare-proxied`).
     - The endpoints say `A`, and become CNAMEs: external-dns 0.24 drops target-less CNAMEs before defaults apply (tested locally), while the default target's type is inferred.
     - `netbird.<domain>` is a DNS-only A record to the reserved IP, from a `DNSEndpoint` (the reserved IP is in the config too).
@@ -252,13 +252,13 @@ RootConstruct ("default")
 │  │  ├─ tsigKey: GeneratedSecret ("tsig-key")     // external-dns's update key
 │  │  ├─ bind: BindServer ("bind")                 // custom construct: ConfigMap, Deployment, LoadBalancer Service (.33), policy
 │  │  └─ externalDNS: HelmRelease ("external-dns") // RFC2136; lan Gateways → their address
-│  ├─ cloudflareTunnel: CloudflareTunnelChart ("cloudflare-tunnel")   [ns cloudflare-tunnel, dns.enable]
+│  ├─ cloudflareTunnel: CloudflareTunnelChart ("cloudflare-tunnel")   [ns cloudflare-tunnel, publicAccess]
 │  │  ├─ tunnel: SharedSecret ("cloudflare-tunnel")   // token and tunnelId, written by apps/edge's deploy script
 │  │  ├─ config: ConfigMap ("config")              // catch-all → Envoy:8443, matchSNItoHost
 │  │  ├─ deployment: Deployment ("cloudflared")    // 2 replicas
 │  │  ├─ ingress: CiliumNetworkPolicy ("ingress")  // only Prometheus, to the metrics port
 │  │  └─ monitor?: PodMonitor ("monitor")
-│  └─ publicDNS: PublicDNSChart ("public-dns")     [ns public-dns, dns.enable]
+│  └─ publicDNS: PublicDNSChart ("public-dns")     [ns public-dns, publicAccess]
 │     ├─ crds: Include ("crds")                    // external-dns's DNSEndpoint CRD
 │     ├─ externalDNS: HelmRelease ("external-dns") // source crd; default target from the tunnel item; proxied
 │     └─ netbird: DNSEndpoint ("netbird")          // step 7: netbird.<domain> → the reserved IP, DNS-only
@@ -271,7 +271,7 @@ VirtualHost (props: hostnames, access?: "lan" | "public" = "lan", lanOnlyPage? =
 ├─ lan: Gateway ("lan")                            // 80 and 443 per hostname; label gateway-access: lan
 ├─ public?: Gateway ("public")                     // HTTPS per hostname on 8443: the app (label public), or
 │                                                  //   the LAN-only page (label lan-only-page, attached to lanOnly)
-├─ publicRecord?: DnsEndpoint ("public-record")    // with `public` and dns.enable: the hostnames, no target
+├─ publicRecord?: DnsEndpoint ("public-record")    // with `public`: the hostnames, no target
 ├─ httpRedirectorRoute?: HttpRoute ("http-redirector-route")   // lan only
 └─ refs.gateways / http / https                    // https spans both, so routes attach to both
 ```
