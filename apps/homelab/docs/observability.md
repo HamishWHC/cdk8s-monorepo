@@ -59,7 +59,7 @@ A Service that selects pods kapp didn't create (e.g. the control plane's static 
     - Grafana.
     - etcd and the kubelets, at 1%, set in `talos/patches/controlplane.yaml` (`just talos-apply` on the real cluster).
 - **Not traced:**
-    - The API server. Its tracing needs a config file on the host, and Talos gives the API server no way to mount one.
+    - The API server. Its tracing needs a config file on the host, which only the deprecated `.cluster.apiServer` section can mount, at the cost of Talos's authentication document. Waiting on [siderolabs/talos#15387](https://github.com/siderolabs/talos/issues/15387).
     - The observability stack itself.
     - Components that don't emit traces (Cilium, CloudNativePG, Longhorn, Flux, cert-manager, ESO, Reloader).
 
