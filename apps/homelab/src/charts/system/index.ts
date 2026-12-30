@@ -6,7 +6,6 @@ import { CertificateStoreChart } from "./certificate-store";
 import { CiliumChart } from "./cilium";
 import { CloudflareChart } from "./cloudflare";
 import { CNPGChart } from "./cnpg";
-import { DNSOverridesChart } from "./dns-overrides";
 import { EnvoyGatewayChart } from "./envoy-gateway";
 import { ExternalSecretsChart } from "./external-secrets";
 import { FluxChart } from "./flux";
@@ -15,8 +14,10 @@ import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
 import { PKIChart } from "./pki";
 import { PocketIDOperatorChart } from "./pocket-id-operator";
+import { PrometheusOperatorChart } from "./prometheus-operator";
 import { ReloaderChart } from "./reloader";
 import { after } from "../../constructs/helm-release";
+import { getConfig } from "../../schema/config";
 import { isLocal } from "../../utils/environment";
 import type { IConstruct } from "constructs";
 
@@ -27,7 +28,8 @@ export interface SystemChartsConstructProps {
 export class SystemChartsConstruct extends Construct {
 	namespaces: NamespacesChart;
 	flux: FluxChart;
-	dnsOverrides: DNSOverridesChart;
+	/** Only with `features.monitoring`. */
+	prometheusOperator?: PrometheusOperatorChart;
 	cilium: CiliumChart;
 	openebs: OpenEBSChart;
 
@@ -52,14 +54,24 @@ export class SystemChartsConstruct extends Construct {
 
 		this.namespaces = new NamespacesChart(this, "namespaces", props.defaultChartProps ?? {});
 		this.flux = new FluxChart(this, "flux", { ...props.defaultChartProps, namespace: "flux-system" });
-		this.dnsOverrides = new DNSOverridesChart(this, "dns-overrides", { ...props.defaultChartProps });
-		this.cilium = new CiliumChart(this, "cilium", { ...props.defaultChartProps });
+		// Before everything that adds ServiceMonitors and the like, so their releases can wait for its CRDs.
+		if (getConfig(this).features.monitoring.enable) {
+			this.prometheusOperator = new PrometheusOperatorChart(this, "prometheus-operator", {
+				...props.defaultChartProps,
+				namespace: "monitoring",
+			});
+		}
+		this.cilium = new CiliumChart(this, "cilium", {
+			...props.defaultChartProps,
+			monitoringCRDs: this.prometheusOperator?.crds,
+		});
 		this.openebs = new OpenEBSChart(this, "openebs", { ...props.defaultChartProps });
 
 		this.cloudflare = new CloudflareChart(this, "cloudflare", { ...props.defaultChartProps });
 		this.certManager = new CertManagerChart(this, "cert-manager", {
 			...props.defaultChartProps,
 			namespace: "cert-manager",
+			monitoringCRDs: this.prometheusOperator?.crds,
 		});
 		this.pki = new PKIChart(this, "pki", { ...props.defaultChartProps, namespace: "cert-manager" });
 		this.acme = new ACMEChart(this, "acme", {
@@ -79,13 +91,14 @@ export class SystemChartsConstruct extends Construct {
 			namespace: "envoy-gateway-system",
 		});
 
-		this.cilium.addGatewayAndRoute(this.envoyGateway.classes);
+		this.cilium.addGatewayAndRoute(this.envoyGateway.gatewayClass);
 
 		// Longhorn can't run in Talos-in-Docker; local clusters get a hostpath `replicated` class (openebs.ts).
 		if (!isLocal(this)) {
 			this.longhorn = new LonghornChart(this, "longhorn", {
 				...props.defaultChartProps,
-				gatewayClasses: this.envoyGateway.classes,
+				gatewayClass: this.envoyGateway.gatewayClass,
+				monitoringCRDs: this.prometheusOperator?.crds,
 			});
 		}
 
@@ -93,10 +106,17 @@ export class SystemChartsConstruct extends Construct {
 			...props.defaultChartProps,
 			namespace: "cnpg-system",
 			certManagerRelease: this.certManager.release,
+			monitoringCRDs: this.prometheusOperator?.crds,
 		});
 
-		this.externalSecrets = new ExternalSecretsChart(this, "external-secrets", { ...props.defaultChartProps });
-		this.reloader = new ReloaderChart(this, "reloader", { ...props.defaultChartProps });
+		this.externalSecrets = new ExternalSecretsChart(this, "external-secrets", {
+			...props.defaultChartProps,
+			monitoringCRDs: this.prometheusOperator?.crds,
+		});
+		this.reloader = new ReloaderChart(this, "reloader", {
+			...props.defaultChartProps,
+			monitoringCRDs: this.prometheusOperator?.crds,
+		});
 
 		this.pocketIdOperator = new PocketIDOperatorChart(this, "pocket-id-operator", {
 			...props.defaultChartProps,
@@ -117,5 +137,8 @@ export class SystemChartsConstruct extends Construct {
 			after(this.longhorn.release, root, (object) => object.apiGroup === "longhorn.io");
 		}
 		after(this.externalSecrets.release, root, (object) => object.apiGroup.endsWith("external-secrets.io"));
+		if (this.prometheusOperator) {
+			after(this.prometheusOperator.crds, root, (object) => object.apiGroup === "monitoring.coreos.com");
+		}
 	}
 }

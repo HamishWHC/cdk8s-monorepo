@@ -7,16 +7,20 @@ import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
 import { getConfig } from "../../schema/config";
 import { makeHostname } from "../../utils/hostnames";
 import { addNamespace } from "./namespaces";
-import type { DualAccess } from "../../utils/dual-access";
 
 const VERSION = "1.20.6";
+
+export interface CiliumChartProps extends Omit<ChartProps, "namespace"> {
+	/** prometheus-operator's CRDs, for Cilium's ServiceMonitors (with `features.monitoring`). */
+	monitoringCRDs?: HelmRelease;
+}
 
 export class CiliumChart extends Chart {
 	release: HelmRelease;
 	gateway?: HTTPGateway;
 	route?: HttpRoute;
 
-	constructor(scope: Construct, id: string, props_: Omit<ChartProps, "namespace">) {
+	constructor(scope: Construct, id: string, { monitoringCRDs, ...props_ }: CiliumChartProps) {
 		const props = { ...props_, namespace: "kube-system" };
 		super(scope, id, props);
 		addNamespace(this, { name: props.namespace });
@@ -30,6 +34,7 @@ export class CiliumChart extends Chart {
 			repository: { url: "https://helm.cilium.io/" },
 			chart: "cilium",
 			version: VERSION,
+			dependsOn: monitoringCRDs ? [monitoringCRDs] : undefined,
 			values: {
 				// Talos's recommended values (https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium): Cilium
 				// replaces kube-proxy (disabled in talos/patches/controlplane.yaml) and reaches the API server through KubePrism,
@@ -133,12 +138,12 @@ export class CiliumChart extends Chart {
 		});
 	}
 
-	addGatewayAndRoute(gatewayClasses?: DualAccess<EnvoyGatewayClass>) {
+	addGatewayAndRoute(gatewayClass?: EnvoyGatewayClass) {
 		const config = getConfig(this);
 		if (config.features.monitoring.enable) {
 			this.gateway = new HTTPGateway(this, "hubble-ui-gateway", {
 				hostnames: [makeHostname(this, "hubble", "main")],
-				gatewayClasses,
+				gatewayClass,
 			});
 			this.route = new HttpRoute(this, "hubble-ui-route", {
 				spec: {

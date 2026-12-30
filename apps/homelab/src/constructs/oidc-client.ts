@@ -1,6 +1,7 @@
 import { Construct } from "constructs";
 import { getCoreCharts, getRootConstruct } from "../charts";
 import { PocketIdoidcClient } from "../imports/pocketid.internal";
+import type { PocketIDChart } from "../charts/core/pocket-id";
 import type { IdPGroup } from "./idp-group";
 import { ExistingSecret, type SecretSource } from "./secret-source";
 
@@ -27,6 +28,8 @@ export interface OIDCClientProps {
 	logoName?: string;
 	/** The credentials Secret's key for the client secret. @default "client_secret" */
 	clientSecretKey?: string;
+	/** For clients in the core charts, which are built before `getCoreCharts` works. @default the core charts' */
+	pocketId?: PocketIDChart;
 }
 
 /**
@@ -52,7 +55,7 @@ export class OIDCClient extends Construct {
 		const path = this.node.scopes.slice(root.node.scopes.length).map((construct) => construct.node.id);
 		this.clientId = props.clientId ?? path.join("-");
 
-		const pocketId = getCoreCharts(this).pocketId;
+		const pocketId = props.pocketId ?? getCoreCharts(this).pocketId;
 		this.issuerUrl = pocketId.url;
 		this.discoveryUrl = `${pocketId.url}/.well-known/openid-configuration`;
 

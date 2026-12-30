@@ -15,6 +15,7 @@ just talos-diff rigil
 - [docs/secrets.md](docs/secrets.md): where secrets live.
 - [docs/postgres.md](docs/postgres.md): databases (CloudNativePG and `PostgresCluster`) and their backups.
 - [docs/identity.md](docs/identity.md): sign-in (Pocket ID), groups, `OIDCClient` and `SSOGate`.
+- [docs/observability.md](docs/observability.md): metrics, logs, traces, alerts and Grafana.
 - Plans for what's next are in the repo's [plans/](../../plans/README.md).
 
 Tools: the repo's `flake.nix` dev shell (`nix develop`) has them all, with `talosctl` pinned to the version in `talos/cluster.yaml`. Docker comes separately.

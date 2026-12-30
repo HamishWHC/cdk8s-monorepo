@@ -8,12 +8,17 @@ const VERSION = "2.2.21";
 /** The pod template annotation Reloader sets to restart a workload (its `annotations` reload strategy). */
 const RELOADED_ANNOTATION = "reloader.stakater.com/last-reloaded-from";
 
+export interface ReloaderChartProps extends Omit<ChartProps, "namespace"> {
+	/** prometheus-operator's CRDs: with them (`features.monitoring`), the chart adds its monitors. */
+	monitoringCRDs?: HelmRelease;
+}
+
 /** Restarts workloads when a Secret or ConfigMap they use changes. Opt workloads in with `reloadOnChange`. */
 export class ReloaderChart extends Chart {
 	release: HelmRelease;
 	kappConfig: ApiObject;
 
-	constructor(scope: Construct, id: string, props_: Omit<ChartProps, "namespace">) {
+	constructor(scope: Construct, id: string, { monitoringCRDs, ...props_ }: ReloaderChartProps) {
 		const props = { ...props_, namespace: "reloader" };
 		super(scope, id, props);
 		addNamespace(this, { name: props.namespace });
@@ -22,8 +27,10 @@ export class ReloaderChart extends Chart {
 			repository: { url: "https://stakater.github.io/stakater-charts" },
 			chart: "reloader",
 			version: VERSION,
+			dependsOn: monitoringCRDs ? [monitoringCRDs] : undefined,
 			values: {
 				reloader: {
+					podMonitor: { enabled: monitoringCRDs !== undefined },
 					// Restart by annotating the pod template, rather than adding an env var to every container.
 					reloadStrategy: "annotations",
 				},

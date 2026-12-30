@@ -20,6 +20,8 @@ export const BARMAN_CLOUD_PLUGIN = "barman-cloud.cloudnative-pg.io";
 export interface CNPGChartProps extends NamespacedChartProps {
 	/** The plugin's TLS certificates come from cert-manager. */
 	certManagerRelease: HelmRelease;
+	/** prometheus-operator's CRDs: with them (`features.monitoring`), the chart adds its monitors. */
+	monitoringCRDs?: HelmRelease;
 }
 
 /** CloudNativePG, and its Barman Cloud plugin for backups. See constructs/postgres-cluster.ts. */
@@ -41,8 +43,19 @@ export class CNPGChart extends Chart {
 			repository: { url: "https://cloudnative-pg.github.io/charts" },
 			chart: "cloudnative-pg",
 			version: VERSION,
-			// The chart's CRDs are templates, not Helm's crds/ directory, so turn them off here.
-			values: { crds: { create: false } },
+			dependsOn: props.monitoringCRDs ? [props.monitoringCRDs] : undefined,
+			values: {
+				// The chart's CRDs are templates, not Helm's crds/ directory, so turn them off here.
+				crds: { create: false },
+				// The operator's own metrics; each PostgresCluster adds a monitor for its instances.
+				monitoring: {
+					podMonitorEnabled: props.monitoringCRDs !== undefined,
+					grafanaDashboard: {
+						create: props.monitoringCRDs !== undefined,
+						annotations: { grafana_folder: "cnpg" },
+					},
+				},
+			},
 		});
 
 		// The plugin must run in the operator's namespace.

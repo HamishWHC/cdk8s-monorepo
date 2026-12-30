@@ -10,7 +10,6 @@ import { AppsChartsConstruct } from "./apps";
 import { CoreChartsConstruct } from "./core";
 import { SystemChartsConstruct } from "./system";
 import { setupCertificateStoreChartContext } from "./system/certificate-store";
-import { setupDNSOverridesChartContext } from "./system/dns-overrides";
 import { setupFluxChartContext } from "./system/flux";
 import { setupNamespacesChartContext } from "./system/namespaces";
 
@@ -76,7 +75,6 @@ export class RootConstruct extends Construct {
 		setupImageBuilderContext(this);
 		setupNamespacesChartContext(this, { defaultNamespaceName });
 		setupFluxChartContext(this);
-		setupDNSOverridesChartContext(this);
 		setupCertificateStoreChartContext(this);
 
 		this.system = new SystemChartsConstruct(this, "sys", { defaultChartProps });
@@ -92,6 +90,12 @@ export class RootConstruct extends Construct {
 				logoName: "longhorn",
 				allowedGroups: [],
 			});
+		}
+
+		// The gateways are system charts, and Alloy, which receives traces, only exists once the core charts do.
+		if (this.core.logs) {
+			const gateways = this.system.envoyGateway;
+			gateways.traceTo(this.core.logs.otlpServiceRefFrom(gateways.namespace ?? "default"));
 		}
 
 		this.imageBuilder = new ImageBuilder(this, "kbld-config", defaultChartProps);

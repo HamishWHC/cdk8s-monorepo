@@ -1,4 +1,4 @@
-import { Chart } from "cdk8s";
+import { Chart, JsonPatch } from "cdk8s";
 import { Construct } from "constructs";
 import {
 	EnvoyProxy,
@@ -6,13 +6,18 @@ import {
 	EnvoyProxySpecProviderType,
 	EnvoyProxySpecTelemetryAccessLogSettingsFormatType,
 	EnvoyProxySpecTelemetryAccessLogSettingsSinksType,
+	EnvoyProxySpecTelemetryTracingProviderType,
 } from "../imports/gateway.envoyproxy.io";
 import { GatewayClass } from "../imports/gateway.networking.k8s.io";
 import { generateName } from "../utils/generate-name";
 
-export interface EnvoyGatewayClassProps {
-	mode: "external" | "internal";
+/** An OTLP gRPC endpoint, as a Service. */
+export interface OTLPServiceRef {
+	name: string;
+	namespace: string;
+	port: number;
 }
+/** The gateway class every `HTTPGateway` uses: one Envoy, merging all their Gateways, on a LoadBalancer Service. */
 export class EnvoyGatewayClass extends Construct {
 	deploymentRef: { name: string; namespace?: string };
 	serviceRef: { name: string; namespace?: string };
@@ -20,7 +25,7 @@ export class EnvoyGatewayClass extends Construct {
 	envoyProxyConfiguration: EnvoyProxy;
 	gatewayClass: GatewayClass;
 
-	constructor(scope: Construct, id: string, props: EnvoyGatewayClassProps) {
+	constructor(scope: Construct, id: string) {
 		super(scope, id);
 
 		this.deploymentRef = this.serviceRef = {
@@ -38,10 +43,7 @@ export class EnvoyGatewayClass extends Construct {
 						},
 						envoyService: {
 							name: this.serviceRef.name,
-							type:
-								props.mode === "external"
-									? EnvoyProxySpecProviderKubernetesEnvoyServiceType.LOAD_BALANCER
-									: EnvoyProxySpecProviderKubernetesEnvoyServiceType.CLUSTER_IP,
+							type: EnvoyProxySpecProviderKubernetesEnvoyServiceType.LOAD_BALANCER,
 						},
 					},
 				},
@@ -70,28 +72,6 @@ export class EnvoyGatewayClass extends Construct {
 						enableRequestResponseSizesStats: true,
 						enableVirtualHostStats: true,
 					},
-					// tracing: {
-					// 	samplingRate: 10, // %
-					// 	provider: {
-					// 		type: EnvoyProxySpecTelemetryTracingProviderType.OPEN_TELEMETRY,
-					// 		serviceName: "core-gateway",
-					// 		backendRefs: [
-					// 			// TODO: Add otel-collector backend ref.
-					// 		],
-					// 		backendSettings: {
-					// 			// TODO: Add settings for otel-collector.
-					// 		},
-					// 	},
-					// 	// TODO: Determine if requestHeader tags are added *after* modifications made by middleware/extensions.
-					// 	// customTags: [
-					// 	//     {
-					// 	//         type: EnvoyProxySpecTelemetryTracingCustomTagsType.ENVIRONMENT,
-					// 	//         requestHeader: {
-					// 	//             name: ""
-					// 	//         }
-					// 	//     }
-					// 	// ],
-					// },
 				},
 			},
 		});
@@ -107,5 +87,24 @@ export class EnvoyGatewayClass extends Construct {
 				},
 			},
 		});
+	}
+
+	/**
+	 * Sends a span for every request to `endpoint`, and propagates the trace context to the backend, so apps that trace
+	 * continue the gateway's trace. A backend in another namespace needs a `ReferenceGrant` from this `EnvoyProxy`.
+	 *
+	 * @param samplingRate The percentage of requests traced.
+	 */
+	traceTo(endpoint: OTLPServiceRef, samplingRate = 100) {
+		this.envoyProxyConfiguration.addJsonPatch(
+			JsonPatch.add("/spec/telemetry/tracing", {
+				samplingRate,
+				provider: {
+					type: EnvoyProxySpecTelemetryTracingProviderType.OPEN_TELEMETRY,
+					serviceName: "envoy",
+					backendRefs: [endpoint],
+				},
+			}),
+		);
 	}
 }

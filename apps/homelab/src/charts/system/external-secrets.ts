@@ -26,12 +26,17 @@ export const SECRET_STORE_NAME = "onepassword";
  * External Secrets Operator, reading (and, for generated secrets, writing) the 1Password vault named in the config.
  * See docs/secrets.md.
  */
+export interface ExternalSecretsChartProps extends Omit<NamespacedChartProps, "namespace"> {
+	/** prometheus-operator's CRDs: with them (`features.monitoring`), the chart adds its monitors. */
+	monitoringCRDs?: HelmRelease;
+}
+
 export class ExternalSecretsChart extends Chart {
 	crds: Include;
 	release: HelmRelease;
 	store: ClusterSecretStore;
 
-	constructor(scope: Construct, id: string, props: Omit<NamespacedChartProps, "namespace">) {
+	constructor(scope: Construct, id: string, { monitoringCRDs, ...props }: ExternalSecretsChartProps) {
 		super(scope, id, { ...props, namespace: ONEPASSWORD_TOKEN_SECRET.namespace });
 		addNamespace(this, { name: ONEPASSWORD_TOKEN_SECRET.namespace });
 
@@ -41,7 +46,15 @@ export class ExternalSecretsChart extends Chart {
 			repository: { url: "https://charts.external-secrets.io" },
 			chart: "external-secrets",
 			version: VERSION,
-			values: { installCRDs: false },
+			dependsOn: monitoringCRDs ? [monitoringCRDs] : undefined,
+			values: {
+				installCRDs: false,
+				serviceMonitor: { enabled: monitoringCRDs !== undefined },
+				grafanaDashboard: {
+					enabled: monitoringCRDs !== undefined,
+					annotations: { grafana_folder: "external-secrets" },
+				},
+			},
 		});
 
 		this.store = new ClusterSecretStore(this, "onepassword", {

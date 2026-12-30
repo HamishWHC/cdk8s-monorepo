@@ -7,6 +7,7 @@ import {
 	ObjectStoreSpecConfigurationDataCompression,
 	ObjectStoreSpecConfigurationWalCompression,
 } from "../imports/barmancloud.cnpg.io";
+import { PodMonitor } from "../imports/monitoring.coreos.com";
 import {
 	Cluster,
 	type ClusterSpecResources,
@@ -84,6 +85,9 @@ export class PostgresCluster extends Construct {
 	backupCredentials?: SharedSecretCopy<"accessKeyId" | "secretAccessKey">;
 	objectStore?: ObjectStore;
 	scheduledBackup?: ScheduledBackup;
+	/** The instances' metrics (and the pooler's), with `features.monitoring`. */
+	monitor?: PodMonitor;
+	poolerMonitor?: PodMonitor;
 
 	serviceRefs: Record<PostgresServiceKey, PostgresServiceRef>;
 
@@ -205,6 +209,25 @@ export class PostgresCluster extends Construct {
 					backupOwnerReference: ScheduledBackupSpecBackupOwnerReference.SELF,
 				},
 			});
+		}
+
+		if (getConfig(this).features.monitoring.enable) {
+			this.monitor = new PodMonitor(this, "monitor", {
+				metadata: { name: this.name },
+				spec: {
+					selector: { matchLabels: { "cnpg.io/cluster": this.name, "cnpg.io/podRole": "instance" } },
+					podMetricsEndpoints: [{ port: "metrics" }],
+				},
+			});
+			if (this.pooler) {
+				this.poolerMonitor = new PodMonitor(this, "pooler-monitor", {
+					metadata: { name: poolerName },
+					spec: {
+						selector: { matchLabels: { "cnpg.io/poolerName": poolerName } },
+						podMetricsEndpoints: [{ port: "metrics" }],
+					},
+				});
+			}
 		}
 
 		this.serviceRefs = {

@@ -1,7 +1,6 @@
 import { Construct } from "constructs";
 import { getRootConstruct } from "../charts";
 import { getOrCreateCertificate } from "../charts/system/certificate-store";
-import { addDNSOverride } from "../charts/system/dns-overrides";
 import {
 	Gateway,
 	GatewaySpecListenersTlsMode,
@@ -12,12 +11,12 @@ import {
 	type GatewaySpecListeners,
 	type HttpRouteSpecParentRefs,
 } from "../imports/gateway.networking.k8s.io";
-import type { DualAccess } from "../utils/dual-access";
 import type { EnvoyGatewayClass } from "./envoy-gateway-class";
 
 export interface HTTPGatewayProps {
 	hostnames: string[];
-	gatewayClasses?: DualAccess<EnvoyGatewayClass>;
+	/** @default the Envoy Gateway chart's */
+	gatewayClass?: EnvoyGatewayClass;
 	/**
 	 * @default true
 	 */
@@ -29,8 +28,8 @@ export interface HTTPGatewayProps {
 }
 
 export class HTTPGateway extends Construct {
-	gateways: DualAccess<Gateway>;
-	classes: DualAccess<EnvoyGatewayClass>;
+	gateway: Gateway;
+	gatewayClass: EnvoyGatewayClass;
 
 	refs: Record<"gateways" | "http" | "https", HttpRouteSpecParentRefs[]>;
 	httpRedirectorRoute?: HttpRoute;
@@ -59,35 +58,16 @@ export class HTTPGateway extends Construct {
 		});
 
 		const root = getRootConstruct(this);
-		this.classes = props.gatewayClasses ?? root.system.envoyGateway.classes;
+		this.gatewayClass = props.gatewayClass ?? root.system.envoyGateway.gatewayClass;
 
-		this.gateways = {
-			external: new Gateway(this, "external", {
-				spec: {
-					gatewayClassName: this.classes.external.gatewayClass.name,
-					listeners: [...httpListeners, ...httpsListeners],
-				},
-			}),
-			internal: new Gateway(this, "internal", {
-				spec: {
-					gatewayClassName: this.classes.internal.gatewayClass.name,
-					listeners: [...httpListeners, ...httpsListeners],
-				},
-			}),
-		};
+		this.gateway = new Gateway(this, "default", {
+			spec: {
+				gatewayClassName: this.gatewayClass.gatewayClass.name,
+				listeners: [...httpListeners, ...httpsListeners],
+			},
+		});
 
-		const gatewayRefs = [
-			{
-				name: this.gateways.external.name,
-				kind: this.gateways.external.kind,
-				group: this.gateways.external.apiGroup,
-			},
-			{
-				name: this.gateways.internal.name,
-				kind: this.gateways.internal.kind,
-				group: this.gateways.internal.apiGroup,
-			},
-		];
+		const gatewayRefs = [{ name: this.gateway.name, kind: this.gateway.kind, group: this.gateway.apiGroup }];
 		this.refs = {
 			gateways: gatewayRefs,
 			http: gatewayRefs.flatMap(({ name, kind, group }) =>
@@ -117,10 +97,6 @@ export class HTTPGateway extends Construct {
 					],
 				},
 			});
-		}
-
-		for (const hostname of props.hostnames) {
-			addDNSOverride(this, hostname, this);
 		}
 	}
 }

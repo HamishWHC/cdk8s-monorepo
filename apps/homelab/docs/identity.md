@@ -5,7 +5,7 @@ One sign-in for every app: [Pocket ID](https://pocket-id.org), an OIDC provider 
 ## Pocket ID
 
 - **The operator:** [pocket-id-operator](https://pocket-id-operator.pages.dev) (`charts/system/pocket-id-operator.ts`, in `pocket-id-operator`) runs Pocket ID, and keeps its groups, clients and users in step with their resources. Deleting a resource deletes the object in Pocket ID (checked with a group). It's a young, one-maintainer project; Rauthy is the fallback if it goes badly.
-- **Pocket ID itself:** `charts/core/pocket-id.ts`, in `auth`, at `auth.<main domain>` on both gateways (apps outside the house sign in through it too).
+- **Pocket ID itself:** `charts/core/pocket-id.ts`, in `auth`, at `auth.<main domain>`.
 - **Stateless:** Postgres (a `PostgresCluster`) holds the data and the uploaded files (`fileBackend: database`), so there's no volume. The encryption key is a `GeneratedSecret` (`auth/encryption-key` in 1Password): without it the data is unreadable.
 
 ## My account

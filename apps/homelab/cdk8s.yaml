@@ -11,3 +11,4 @@ imports:
   - https://github.com/fluxcd/helm-controller/releases/download/v1.7.3/helm-controller.crds.yaml
   - https://raw.githubusercontent.com/external-secrets/external-secrets/v3.0.0/deploy/crds/bundle.yaml
   - https://github.com/aclerici38/pocket-id-operator/releases/download/v1.3.0/crds.yaml
+  - https://github.com/prometheus-operator/prometheus-operator/releases/download/v0.96.0/stripped-down-crds.yaml

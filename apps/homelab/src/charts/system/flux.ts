@@ -1,7 +1,9 @@
 import { createContext } from "cdk-typed-context";
 import { ApiObject, Chart, Include, JsonPatch } from "cdk8s";
 import type { Construct } from "constructs";
+import { PodMonitor } from "../../imports/monitoring.coreos.com";
 import { HelmRepository } from "../../imports/source.toolkit.fluxcd.io";
+import { getConfig } from "../../schema/config";
 import { sanitiseRFC1123Label } from "../../utils/sanitise-rfc1123-label";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace } from "./namespaces";
@@ -54,6 +56,8 @@ export class FluxChart extends Chart {
 	install: Include;
 	kappConfig: ApiObject;
 	repositories = new Map<string, HelmRepository>();
+	/** The controllers' metrics, with `features.monitoring`. */
+	monitor?: PodMonitor;
 
 	constructor(scope: Construct, id: string, props: NamespacedChartProps) {
 		super(scope, id, props);
@@ -100,6 +104,16 @@ export class FluxChart extends Chart {
 				},
 			],
 		});
+
+		if (getConfig(this).features.monitoring.enable) {
+			this.monitor = new PodMonitor(this, "monitor", {
+				metadata: { name: "flux" },
+				spec: {
+					selector: { matchLabels: { "app.kubernetes.io/part-of": "flux" } },
+					podMetricsEndpoints: [{ port: "http-prom" }],
+				},
+			});
+		}
 	}
 
 	getOrCreateHelmRepository(url: string): HelmRepository {

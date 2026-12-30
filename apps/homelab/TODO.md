@@ -10,21 +10,36 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [x] Envoy Gateway
 - [x] OpenEBS LocalPV hostpath
 - [x] CloudNativePG
-- [ ] Longhorn (on each node's second SSD)
-- [ ] Secrets: External Secrets Operator + 1Password (`plans/homelab-secrets.md`)
-- [ ] Reloader
-- [ ] Backups, once the NAS is ready: Longhorn's own backups to the NAS, scheduled etcd snapshots off the cluster. CNPG backups are built: set up the NAS's S3 server, create the `barman-cloud-s3` item and add `backups.s3` to the config (docs/postgres.md)
-- [ ] Synology CSI, so apps can use NAS volumes
+- [x] Longhorn (on each node's second SSD)
+- [x] Secrets: External Secrets Operator + 1Password (`plans/homelab-secrets.md`)
+- [x] Reloader
+- [ ] Backups and NAS storage: see "Once the NAS is ready"
 - [ ] external-dns: UniFi (internal names) and Cloudflare (public names)
+- [ ] LAN and public gateways: a LAN gateway on its own LoadBalancer IP for apps only the house reaches, and a public one that the router forwards (or a tunnel reaches), with each `HTTPGateway` choosing. Pairs with external-dns's UniFi/Cloudflare split. Pods resolving apps' hostnames also need to reach them (a working CoreDNS rewrite or external-dns), since Talos's CoreDNS doesn't load k3s's `coredns-custom`
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
-- [ ] Sign in to the first OIDC-native app with an `OIDCClient` (docs/identity.md). `SSOGate` is tested; a direct client isn't yet.
+- [x] Identity: Pocket ID, `OIDCClient` and `SSOGate` (docs/identity.md)
 - [ ] Dev/staging clusters (deciding)
+
+## Once the NAS is ready
+
+Everything that waits on the NAS (its S3 server and NFS shares), in rough order:
+
+- [ ] The NAS's S3 server, with buckets for backups and for the observability stack
+- [ ] CNPG backups: built already. Create the `barman-cloud-s3` item and add `backups.s3` to the config (docs/postgres.md)
+- [ ] Longhorn backups to the NAS (a backup target and recurring jobs)
+- [ ] Scheduled etcd snapshots, copied off the cluster
+- [ ] Loki: chunks to S3 instead of the Longhorn volume, then longer retention
+- [ ] Tempo: blocks to S3 instead of the Longhorn volume, then longer retention
+- [ ] Long-term metrics: Mimir on S3, with Prometheus remote-writing to it and keeping a short local window
+- [ ] Synology CSI, so apps can use NAS volumes
+- [ ] Media share over NFS for Jellyfin and the *arr stack (see Apps)
 
 ## Observability
 
-- [ ] Grafana stack: metrics, Loki, Tempo, Grafana, alerting (deciding: Prometheus or Mimir, and how to avoid kube-prometheus-stack; then PodMonitors for CNPG clusters)
+- [x] Grafana stack: Prometheus, Loki, Tempo, Grafana, alerting to Discord (docs/observability.md)
 - [ ] Latency and uptime probes into Grafana (blackbox exporter), in place of smokeping
+- [ ] API server traces, once Talos can give it a tracing config file ([siderolabs/talos#15387](https://github.com/siderolabs/talos/issues/15387))
 
 ## Networking
 
