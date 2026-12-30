@@ -1,7 +1,5 @@
-import { Chart } from "cdk8s";
 import { Construct } from "constructs";
-import { getCoreCharts } from "../charts";
-import { namespaceOf } from "../charts/system/namespaces";
+import { getCoreCharts, getRootConstruct } from "../charts";
 import { PocketIdoidcClient } from "../imports/pocketid.internal";
 import type { IdPGroup } from "./idp-group";
 import { ExistingSecret, type SecretSource } from "./secret-source";
@@ -14,7 +12,7 @@ export interface OIDCClientProps {
 	/** The client's name in Pocket ID's UI. @default the client ID */
 	displayName?: string;
 	/**
-	 * The client ID. @default `<namespace>-<the construct's path within its chart>`, e.g. `debug-sso-client`
+	 * The client ID. @default the construct's path below the root construct, e.g. `apps-debug-sso-client`
 	 */
 	clientId?: string;
 	/** A public client (e.g. a single-page app) has no secret. @default false */
@@ -49,9 +47,10 @@ export class OIDCClient extends Construct {
 	constructor(scope: Construct, id: string, props: OIDCClientProps) {
 		super(scope, id);
 
-		const chart = Chart.of(this);
-		const pathInChart = this.node.scopes.slice(chart.node.scopes.length).map((construct) => construct.node.id);
-		this.clientId = props.clientId ?? [namespaceOf(this), ...pathInChart].join("-");
+		// The path is unique across the app, so default client IDs can't collide.
+		const root = getRootConstruct(this);
+		const path = this.node.scopes.slice(root.node.scopes.length).map((construct) => construct.node.id);
+		this.clientId = props.clientId ?? path.join("-");
 
 		const pocketId = getCoreCharts(this).pocketId;
 		this.issuerUrl = pocketId.url;

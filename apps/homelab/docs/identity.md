@@ -41,7 +41,7 @@ const oidc = new OIDCClient(this, "oidc", {
 container.env.addVariable("OIDC_CLIENT_SECRET", oidc.credentials.envValue("client_secret"));
 ```
 
-- **Client IDs** are `<namespace>-<path within the chart>` by default (e.g. `jellyfin-oidc`), so they're known when synthesising.
+- **Client IDs** are the construct's path by default (e.g. `apps-jellyfin-oidc`), so they're unique and known when synthesising.
 - **The operator writes a Secret, `<client ID>-oidc`,** with `client_id`, `client_secret`, `issuer_url`, `discovery_url` and the other endpoints (`credentials`). `issuerUrl` and `discoveryUrl` are on the construct too.
 - **Allowed groups:** admins, plus `allowedGroups` and the groups they inherit. The list is never empty, since Pocket ID lets everyone into a client without groups.
 - **No consent screen** (they're all my apps) and PKCE on, by default.
