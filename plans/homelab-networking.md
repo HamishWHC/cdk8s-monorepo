@@ -137,7 +137,7 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
     - The Cloudflare tunnel and DNS records come through Cloudflare's API.
 - **Secrets:**
     - The DigitalOcean and Cloudflare tokens come from 1Password through secretspec, like the homelab.
-    - What the cluster needs (the tunnel's credentials, the setup key) is pushed to 1Password, where ESO and the Talos render read it.
+    - What the cluster needs (the tunnel's credentials) is pushed to 1Password for ESO. The routing peers' setup keys go to 1Password too, for the Pi.
 - **Alchemy state** holds the servers' SSH keys, so it goes in `Cloudflare.state()`, not in the repo. Alchemy has no DigitalOcean state store.
 
 ### Later: game servers
