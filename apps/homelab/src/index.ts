@@ -2,7 +2,6 @@ import { App, YamlOutputType } from "cdk8s";
 import { RootConstruct } from "./charts";
 import type { Config } from "./schema/config";
 import type { Environment } from "./utils/environment";
-import { addHelmRepos } from "./utils/helm";
 import { OUT_DIR } from "./utils/paths";
 
 export interface SynthOptions {
@@ -11,8 +10,6 @@ export interface SynthOptions {
 }
 
 export const synth = async (options: SynthOptions) => {
-	await addHelmRepos();
-
 	const app = new App({
 		outdir: OUT_DIR,
 		yamlOutputType: YamlOutputType.FILE_PER_CHART,

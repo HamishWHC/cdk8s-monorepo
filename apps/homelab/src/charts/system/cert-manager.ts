@@ -1,5 +1,6 @@
-import { Chart, Helm, Include } from "cdk8s";
+import { Chart, Include } from "cdk8s";
 import { Construct } from "constructs";
+import { HelmRelease } from "../../constructs/helm-release";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace } from "./namespaces";
 
@@ -8,7 +9,7 @@ const CRDS_URL = `https://github.com/cert-manager/cert-manager/releases/download
 
 export class CertManagerChart extends Chart {
 	CRDs: Include;
-	release: Helm;
+	release: HelmRelease;
 
 	constructor(scope: Construct, id: string, props: NamespacedChartProps) {
 		super(scope, id, props);
@@ -18,11 +19,10 @@ export class CertManagerChart extends Chart {
 			url: CRDS_URL,
 		});
 
-		this.release = new Helm(this, "default", {
-			chart: "jetstack/cert-manager",
+		this.release = new HelmRelease(this, "default", {
+			repository: { url: "https://charts.jetstack.io" },
+			chart: "cert-manager",
 			version: VERSION,
-			namespace: props.namespace,
-			helmFlags: ["--include-crds"],
 			values: {
 				extraArgs: [
 					`--cluster-resource-namespace=${props.namespace}`,

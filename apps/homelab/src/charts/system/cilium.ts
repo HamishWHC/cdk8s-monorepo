@@ -1,6 +1,7 @@
-import { Chart, Helm, type ChartProps } from "cdk8s";
+import { Chart, type ChartProps } from "cdk8s";
 import { Construct } from "constructs";
 import type { EnvoyGatewayClass } from "../../constructs/envoy-gateway-class";
+import { HelmRelease } from "../../constructs/helm-release";
 import { HTTPGateway } from "../../constructs/http-gateway";
 import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
 import { getConfig } from "../../schema/config";
@@ -11,7 +12,7 @@ import type { DualAccess } from "../../utils/dual-access";
 const VERSION = "1.20.6";
 
 export class CiliumChart extends Chart {
-	release: Helm;
+	release: HelmRelease;
 	gateway?: HTTPGateway;
 	route?: HttpRoute;
 
@@ -24,14 +25,14 @@ export class CiliumChart extends Chart {
 			features: { monitoring },
 		} = getConfig(this);
 
-		this.release = new Helm(this, "default", {
-			chart: "cilium/cilium",
+		// Cilium creates its own CRDs when it starts.
+		this.release = new HelmRelease(this, "default", {
+			repository: { url: "https://helm.cilium.io/" },
+			chart: "cilium",
 			version: VERSION,
-			namespace: "kube-system",
-			helmFlags: ["--include-crds"],
 			values: {
 				// Talos's recommended values (https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium): Cilium
-				// replaces kube-proxy (disabled in talos/patches/common.yaml) and reaches the API server through KubePrism,
+				// replaces kube-proxy (disabled in talos/patches/controlplane.yaml) and reaches the API server through KubePrism,
 				// Talos's per-node API load balancer, which works before Cilium does.
 				ipam: { mode: "kubernetes" },
 				kubeProxyReplacement: true,

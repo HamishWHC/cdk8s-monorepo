@@ -1,17 +1,21 @@
-import { Chart, Helm } from "cdk8s";
+import { Chart, Include } from "cdk8s";
 import type { Construct } from "constructs";
 import { EnvoyGatewayClass } from "../../constructs/envoy-gateway-class";
+import { HelmRelease } from "../../constructs/helm-release";
 import type { DualAccess } from "../../utils/dual-access";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace } from "./namespaces";
 
-const URL = "oci://docker.io/envoyproxy/gateway-helm";
-const CRDS_URL = "oci://docker.io/envoyproxy/gateway-crds-helm";
 const VERSION = "v1.6.0";
+const CRDS_URL = `https://github.com/envoyproxy/gateway/releases/download/${VERSION}/envoy-gateway-crds.yaml`;
+// The Gateway API version and channel Envoy Gateway's own install manifest bundles.
+const GATEWAY_API_VERSION = "v1.4.0";
+const GATEWAY_API_CRDS_URL = `https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/experimental-install.yaml`;
 
 export class EnvoyGatewayChart extends Chart {
-	crds: Helm;
-	release: Helm;
+	gatewayAPICRDs: Include;
+	crds: Include;
+	release: HelmRelease;
 
 	classes: DualAccess<EnvoyGatewayClass>;
 
@@ -19,22 +23,13 @@ export class EnvoyGatewayChart extends Chart {
 		super(scope, id, props);
 		addNamespace(this, { name: props.namespace });
 
-		this.crds = new Helm(this, "crds", {
-			chart: CRDS_URL,
-			version: VERSION,
-			helmFlags: ["--include-crds"],
-			namespace: props.namespace,
-			values: {
-				crds: { gatewayAPI: { enabled: true, channel: "experimental" }, envoyGateway: { enabled: true } },
-			},
-		});
+		this.gatewayAPICRDs = new Include(this, "gateway-api-crds", { url: GATEWAY_API_CRDS_URL });
+		this.crds = new Include(this, "crds", { url: CRDS_URL });
 
-		this.release = new Helm(this, "default", {
-			chart: URL,
+		this.release = new HelmRelease(this, "default", {
+			repository: { oci: "oci://docker.io/envoyproxy/gateway-helm" },
 			version: VERSION,
-			namespace: props.namespace,
-			helmFlags: ["--skip-crds"],
-			values: {},
+			releaseName: "envoy-gateway",
 		});
 
 		this.classes = {

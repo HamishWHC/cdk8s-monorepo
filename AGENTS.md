@@ -22,9 +22,14 @@ Things you must know that aren't obvious from the code.
 ## Working with the user
 
 - **Architecture changes:** write or update a plan first, and let the user review it before implementing.
+- **Construct trees (homelab):** before adding or restructuring constructs, show the user the planned construct tree (scopes, ids, classes, and which custom constructs wrap what) and wait for approval; the user has preferences on structure. Wrap repeated construct trees in custom constructs, especially CRD resources (raw imports from `src/imports/`), so charts get a typed, higher-level API.
 - **Ask when something is genuinely unclear.** Otherwise pick the sensible default and say so.
 - **Breaking commits are fine on branches; keep `main` working** (`pnpm check` passes, the homelab synthesises).
 - **Stack preferences:** infrastructure as real code, not Terraform; Node only; latest stable pnpm; Docker over VMs for anything local.
+
+## Homelab app
+
+- **Install third-party charts with the `HelmRelease` construct** (Flux's helm-controller), never cdk8s's `Helm`. Each chart includes its own CRDs as an `Include`; Helm doesn't install them. See `apps/homelab/docs/helm-charts.md`.
 
 ## Generated code
 
