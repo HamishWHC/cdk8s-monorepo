@@ -32,6 +32,8 @@ const has = (group: IdPGroup) => `contains(groups[*], '${group.name}')`;
 export interface GrafanaChartProps extends NamespacedChartProps {
 	/** Where the provisioned datasources are. */
 	datasources: { prometheus: string; loki: string; tempo: string };
+	/** Where Grafana sends its own traces: an OTLP gRPC endpoint, as `host:port`. */
+	otlpEndpoint: string;
 	pocketId: PocketIDChart;
 }
 
@@ -96,6 +98,9 @@ export class GrafanaChart extends Chart {
 				"grafana.ini": {
 					server: { root_url: this.url },
 					analytics: { reporting_enabled: false, check_for_updates: false },
+					// Its own requests and queries, as traces.
+					"tracing.opentelemetry": { sampler_type: "const", sampler_param: 1 },
+					"tracing.opentelemetry.otlp": { address: props.otlpEndpoint, propagation: "w3c" },
 					auth: {
 						disable_login_form: true,
 						signout_redirect_url: `${pocketId.url}/api/oidc/end-session?post_logout_redirect_uri=${encodeURIComponent(this.url)}`,

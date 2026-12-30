@@ -49,6 +49,7 @@ export class CoreChartsConstruct extends Construct {
 					loki: this.logs.lokiUrl,
 					tempo: this.traces.tempoUrl,
 				},
+				otlpEndpoint: this.logs.otlpGrpcAddress,
 				pocketId: this.pocketId,
 			});
 		}

@@ -23,14 +23,14 @@ export interface LogsChartProps extends NamespacedChartProps {
 
 /**
  * Logs: Loki, as a single binary on a Longhorn volume, and Alloy on every node, which tails the pods' logs into it.
- * Alloy is also everything's OTLP endpoint for traces (`otlpEndpoint`), which it labels with Kubernetes metadata and
+ * Alloy is also everything's OTLP endpoint for traces (`otlpGrpcAddress`, `otlpHttpEndpoint`), which it labels with Kubernetes metadata and
  * forwards to Tempo (the traces chart). Only with `features.monitoring`. See docs/observability.md.
  */
 export class LogsChart extends Chart {
 	/** For Grafana. */
 	readonly lokiUrl: string;
-	/** Where apps send traces: OTLP over gRPC. */
-	readonly otlpEndpoint: string;
+	/** Where apps send traces: OTLP over gRPC (plaintext), as `host:port`. */
+	readonly otlpGrpcAddress: string;
 	/** Where apps send traces: OTLP over HTTP. */
 	readonly otlpHttpEndpoint: string;
 	loki: HelmRelease;
@@ -42,7 +42,7 @@ export class LogsChart extends Chart {
 		super(scope, id, props);
 		addNamespace(this, { name: props.namespace });
 		this.lokiUrl = `http://loki.${props.namespace}.svc:${LOKI_PORT}`;
-		this.otlpEndpoint = `http://alloy.${props.namespace}.svc:${OTLP_GRPC_PORT}`;
+		this.otlpGrpcAddress = `alloy.${props.namespace}.svc:${OTLP_GRPC_PORT}`;
 		this.otlpHttpEndpoint = `http://alloy.${props.namespace}.svc:${OTLP_HTTP_PORT}`;
 
 		this.loki = new HelmRelease(this, "loki", {
