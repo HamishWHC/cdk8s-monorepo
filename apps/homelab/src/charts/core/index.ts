@@ -1,5 +1,7 @@
 import { type ChartProps } from "cdk8s";
 import { Construct } from "constructs";
+import { getConfig } from "../../schema/config";
+import { MetricsChart } from "./metrics";
 import { PocketIDChart } from "./pocket-id";
 
 export interface CoreChartsConstructProps {
@@ -8,10 +10,16 @@ export interface CoreChartsConstructProps {
 
 export class CoreChartsConstruct extends Construct {
 	pocketId: PocketIDChart;
+	/** Only with `features.monitoring`. */
+	metrics?: MetricsChart;
 
 	constructor(scope: Construct, id: string, props: CoreChartsConstructProps) {
 		super(scope, id);
 
 		this.pocketId = new PocketIDChart(this, "pocket-id", { ...props.defaultChartProps, namespace: "auth" });
+
+		if (getConfig(this).features.monitoring.enable) {
+			this.metrics = new MetricsChart(this, "metrics", { ...props.defaultChartProps, namespace: "monitoring" });
+		}
 	}
 }
