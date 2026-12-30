@@ -15,7 +15,7 @@ Depends on: none
 ## Decisions so far
 
 - **HTTP goes through Cloudflare Tunnel.** `cloudflared` in the cluster only connects out, so there's no origin to protect: no open ports, no origin mTLS, no firewall of Cloudflare's IPs.
-- **LAN devices resolve every app hostname, LAN-only or public, to private IPs**, from records in UniFi's DNS that external-dns manages.
+- **LAN devices resolve every app hostname, LAN-only or public, to private IPs.** UniFi forwards the homelab's domain to a BIND server in the cluster, which external-dns fills. The homelab holds no UniFi credentials.
 - **Public DNS is a wildcard to the tunnel.** Every name resolves, so public DNS doesn't reveal which apps exist, and LAN-only names reach the "LAN or VPN only" page.
 - **One Envoy, two kinds of Gateway** (`lan` and `public`), not vhosts alone (see below).
 - **LoadBalancer addresses come from Cilium LB IPAM, `192.168.2.32`–`.63`** on the Homelab network (VLAN 2). The gateway has its own one-address pool (`.32`), so guests can be allowed to it alone. DNS follows the addresses from the Gateways' status.
@@ -70,7 +70,7 @@ So there's one Envoy fleet (the one gateway class, `mergeGateways`), with two ki
 ### The gateway's LAN address
 
 - **Real cluster:** Cilium LB IPAM with L2 announcements.
-    - The range is `192.168.2.32`–`.63` (`network.loadBalancerRange` in the config), on the Homelab network (VLAN 2, `192.168.2.0/24`, in home-network's `src/networks.ts`).
+    - The range is `192.168.2.32`–`.63` (`network.loadBalancer.range` in the config), on the Homelab network (VLAN 2, `192.168.2.0/24`, in home-network's `src/networks.ts`).
     - The gateway's pool is just `.32`, selecting the Envoy Service by label; everything else takes `.33`–`.63`.
     - One node answers ARP for each address, failing over in about 10–20 s.
     - It needs `l2announcements.enabled`, a higher `k8sClientRateLimit` (each Service holds a lease), and the kernel name of the R730s' LAN NIC (`network.loadBalancer.interfaces`; Talos's `lan` alias isn't visible to Cilium).
@@ -85,22 +85,25 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
 1. **Guests (Untrusted) and IoT (Open) get TCP 80 and 443 to the gateway's address only.** With split DNS they'd otherwise resolve app hostnames to it and be blocked, so guests couldn't reach even Pocket ID.
     - So the gateway gets its own one-address pool: `192.168.2.32`, selecting the Envoy Service. Other LoadBalancers take the rest of the range.
     - That gives home-network a fixed address to allow, rather than the whole pool. LAN-only apps still ask for Pocket ID sign-in.
-2. **DNS ownership:** per-app records belong to external-dns (they change with the apps). home-network's planned "local DNS policies" only declare static names (e.g. the NAS). The webhook's TXT ownership records keep the two apart.
+2. **UniFi forwards the homelab's domain to BIND** at `192.168.2.33` (a `FORWARD_DOMAIN` DNS policy), and the gateway may reach it on UDP and TCP 53. Per-app records live in BIND, so home-network's static names (e.g. the NAS) and the apps' never mix. home-network takes the domain and address as constants, since the base domain will change.
 3. **VPN users come out in Trusted, Untrusted or Management** (see VPN), so the firewall matrix applies to them unchanged, with no new zone. The routing peers take `.2`–`.5` on those networks, outside DHCP. If those must be recorded somewhere, it's home-network's docs.
 
 ### DNS
 
-- **LAN:** external-dns 0.24 (chart 1.24) in its own chart, on the real cluster only (`dns.enable`), with the [UniFi webhook](https://github.com/home-operations/external-dns-unifi-webhook) 0.11 as a sidecar.
-    - It reads routes on `lan` Gateways (`--gateway-label-filter`), which means every app, and writes an A record per hostname, pointing at the address in the Gateway's status.
-    - UniFi (dnsmasq) can't do wildcards, so every hostname gets its own record, which external-dns does anyway.
-    - It authenticates with a UniFi API key, from the 1Password item `unifi-api-key`. It needs UniFi Network ≥ 9 and is tested on 10.x. My console runs 11.1.65, so that's checked when it first runs.
+- **LAN:** BIND, authoritative for the main domain, at `192.168.2.33` (`network.loadBalancer.dnsAddress`), filled by external-dns 0.24 (chart 1.24) over RFC2136. Both are in `LANDNSChart` (`charts/system/lan-dns.ts`, namespace `lan-dns`).
+    - external-dns reads routes on `lan` Gateways (`--gateway-label-filter` on `VirtualHost`'s `gateway-access` label), which means every app, and writes an A record per hostname, pointing at the address in the Gateway's status. The LAN-only page's catch-all Gateway is unlabelled, so it doesn't become a wildcard record.
+    - Updates and zone transfers (external-dns reads its records by transferring the zone) need a TSIG key, generated in the cluster (`GeneratedSecret`, backed up to 1Password in prod). Anything else may only query, and BIND doesn't recurse, so it answers nothing outside the zone.
+    - The zone is in memory: it starts empty, and external-dns refills it within about a minute (30 s locally after a restart).
+    - One replica: while BIND restarts or the cluster is down, LAN app names don't resolve, but the apps are down then anyway. Secondary servers would fix that if it matters.
+    - The image is Canonical's `ubuntu/bind9` (9.20, Ubuntu 26.04), since ISC's is amd64-only and the local cluster is arm64.
+    - **Apps stay under the homelab's subdomain** when the base domain changes, so other services in the main zone are untouched. If a name must sit in the main zone, the homelab declares it as a `DNSEndpoint` so BIND knows it too. CoreDNS with etcd could fall through to public DNS instead, but it's two more stateful components.
 - **Public:** a second external-dns, with the Cloudflare provider, on the real cluster only.
     - It reads the `public` Gateways. The catch-all's `*.<domain>` becomes a proxied wildcard CNAME to the tunnel (`<tunnel ID>.cfargotunnel.com`, from the target annotation, with the tunnel ID in the config).
     - `netbird.<domain>` is a DNS-only A record to the reserved IP, from a `DNSEndpoint` (the reserved IP is in the config too).
     - With the homelab down, the records stay in Cloudflare, so the VPN keeps resolving.
     - It uses the existing `cloudflare-token` (cert-manager's, which already edits DNS in that zone), copied into its namespace.
-- **Pods** resolve app hostnames through the node's resolver, which is UniFi, so they get the LAN IP, and Cilium handles it in-cluster. Nothing else is needed (the k3s-only `coredns-custom` trick doesn't apply).
-- **Local clusters** keep their `*.k3d.hamishwhc.com` → 127.0.0.1 names, with external-dns off.
+- **Pods** resolve app hostnames through the node's resolver, which is UniFi, which forwards to BIND, so they get the LAN IP, and Cilium handles it in-cluster. Nothing else is needed (the k3s-only `coredns-custom` trick doesn't apply).
+- **Local clusters** keep their `*.k3d.hamishwhc.com` → 127.0.0.1 names. They run BIND and external-dns too (BIND on a node address), but nothing forwards to them; the Cloudflare external-dns is off.
 
 ### HTTP edge: Cloudflare Tunnel
 
@@ -242,10 +245,12 @@ RootConstruct ("default")
 │  │     ├─ gateway: Gateway ("gateway")           //   *.<domain> on 8443, wildcard certificate
 │  │     ├─ page: HTTPRouteFilter ("page")         //   directResponse, the "LAN or VPN only" page
 │  │     └─ route: HttpRoute ("route")             //   no hostnames, ExtensionRef → page
-│  ├─ externalDNS: ExternalDNSChart ("external-dns")   [ns external-dns, real cluster only]
-│  │  ├─ unifiApiKey: SharedSecret ("unifi-api-key")
-│  │  ├─ unifi: HelmRelease ("unifi")              // webhook sidecar; lan Gateways → their address
-│  │  ├─ cloudflare: HelmRelease ("cloudflare")    // public Gateways → the tunnel, proxied
+│  ├─ lanDNS: LANDNSChart ("lan-dns")              [ns lan-dns]
+│  │  ├─ tsigKey: GeneratedSecret ("tsig-key")     // external-dns's update key
+│  │  ├─ bind: BindServer ("bind")                 // custom construct: ConfigMap, Deployment, LoadBalancer Service (.33), policy
+│  │  └─ externalDNS: HelmRelease ("external-dns") // RFC2136; lan Gateways → their address
+│  ├─ publicDNS: PublicDNSChart ("public-dns")     [step 6, real cluster only; tree shown then]
+│  │  ├─ cloudflare: HelmRelease ("external-dns")  // public Gateways → the tunnel, proxied
 │  │  └─ netbird: DNSEndpoint ("netbird")          // netbird.<domain> → the reserved IP, DNS-only
 │  └─ cloudflareTunnel: CloudflareTunnelChart ("cloudflare-tunnel")   [ns cloudflare-tunnel, real cluster only]
 │     ├─ token: SharedSecret ("tunnel")            // from the edge app, via 1Password
@@ -311,10 +316,10 @@ Stack ("edge")
 ## Work
 
 1. **Verify (done):** UniFi Network 11.1.65; Alchemy 2.0.0-beta.88 covers Cloudflare and DigitalOcean (gaps: scheduled snapshots, writing to 1Password); NetBird 0.86.1 can be set up headlessly, with a local owner as the fallback. The findings are in the sections above.
-2. **home-network:** guests and IoT (Open) to `192.168.2.32` on TCP 80 and 443. That's your live network: you deploy it.
+2. **home-network:** guests and IoT (Open) to `192.168.2.32` on TCP 80 and 443, and the forward of the homelab's domain to `192.168.2.33`. That's your live network: you deploy it.
 3. **`VirtualHost` `access`,** the `lan` and `public` Gateways, the LAN-only catch-all and the 8443 policy. Tested locally.
 4. **Cilium LB IPAM and L2 announcements** on the real cluster. Node IPAM stays locally.
-5. **external-dns with UniFi.** You create `unifi-api-key`.
+5. **LAN DNS:** BIND and external-dns (`LANDNSChart`). Tested locally.
 6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and the 1Password writer. Then, in the homelab, the `cloudflared` chart and the Cloudflare external-dns. Pocket ID goes public.
 7. **`apps/edge`:** the DigitalOcean Droplet and NetBird, and the NetBird provider. In the homelab, the Pocket ID client (PKCE off), pushed to 1Password.
 8. **Edge metrics:** the VPS as an `edge` peer with node-exporter, the `nblink` sidecar, the policy and the `ScrapeConfig`, and the "deploy the edge" alert.
@@ -336,6 +341,8 @@ Stack ("edge")
 - **Hetzner:** no Sydney location. Singapore is about 92 ms away, dearer, and includes only 0.5 TB.
 - **AWS EC2:** A$175/TB outbound, and Alchemy can't associate an Elastic IP yet.
 - **Tailscale on the UniFi gateway:** unofficial, userspace-only and slow. Teleport covers that role.
+- **external-dns writing to UniFi** (the home-operations webhook): UniFi API keys get the user's whole role, so the homelab would hold Site Admin over the network.
+- **k8s_gateway** for LAN DNS: last released in 2023, and it only reads hostnames on routes, while ours are on listeners.
 
 ## Open questions
 
@@ -343,7 +350,7 @@ None left. The dedicated routing-peer device (Pi or NAS) is for later.
 
 ## Done when
 
-- A LAN device resolves every app hostname to the gateway's LAN address, with records managed by external-dns in UniFi.
+- A LAN device resolves every app hostname to the gateway's LAN address, through UniFi's forward to the cluster's BIND.
 - From outside, Pocket ID works through the tunnel, and Grafana shows the "LAN or VPN only" page.
 - The VPN reaches Grafana from outside, coming out in Trusted (or Management, when I select it) for me and Untrusted for a test friend, with access from Pocket ID groups. Its control plane keeps running with the cluster off.
 - Tested locally where possible, and the docs are written.
