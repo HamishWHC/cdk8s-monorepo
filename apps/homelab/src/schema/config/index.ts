@@ -11,6 +11,16 @@ import { featureToggle } from "./utils";
 
 export const Config = z.object({
 	dns: featureToggle({}),
+	publicAccess: featureToggle({
+		lanOnlyPage: z
+			.boolean()
+			.default(true)
+			.describe(
+				'Whether LAN-only apps also get a public DNS record to the tunnel, where they answer with the "LAN or VPN only" page, so someone outside sees why it doesn\'t work rather than "not found". `VirtualHost`\'s `lanOnlyPage` overrides it per app.',
+			),
+	}).describe(
+		"Access from outside: the Cloudflare tunnel, public DNS records (public apps, and LAN-only apps' pages), and the public Gateways they reach. Needs the tunnel's 1Password item, which apps/edge's deploy writes.",
+	),
 	acme: ACMEConfig,
 	domains: z.object({
 		main: DomainConfig,
@@ -78,12 +88,6 @@ export const Config = z.object({
 				.optional()
 				.describe(
 					"LoadBalancer addresses from Cilium's LB IPAM, announced with ARP (L2 announcements). Without it, LoadBalancer Services get node addresses (node IPAM), as the local cluster needs.",
-				),
-			lanOnlyPage: z
-				.boolean()
-				.default(true)
-				.describe(
-					'Whether LAN-only apps also get a public DNS record to the tunnel, where they answer with the "LAN or VPN only" page, so someone outside sees why it doesn\'t work rather than "not found". `VirtualHost`\'s `lanOnlyPage` overrides it per app.',
 				),
 		})
 		.prefault({}),

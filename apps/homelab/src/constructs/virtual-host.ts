@@ -21,7 +21,7 @@ import { PUBLIC_PORT, type EnvoyGatewayClass } from "./envoy-gateway-class";
 
 /**
  * - `lan`: only from the LAN and the VPN (the LAN DNS resolves the hostname to the gateway's LAN address). From
- *   outside, it answers with the "LAN or VPN only" page, unless `lanOnlyPage` is off.
+ *   outside, it answers with the "LAN or VPN only" page, if the cluster has public access and `lanOnlyPage` is on.
  * - `public`: from the LAN and the VPN, and from outside through the Cloudflare tunnel.
  */
 export type Access = "lan" | "public";
@@ -40,7 +40,7 @@ export interface VirtualHostProps {
 	/**
 	 * For `lan` access: whether the hostnames also get a public record to the tunnel, where they answer with the "LAN or
 	 * VPN only" page, rather than not resolving outside.
-	 * @default the config's `network.lanOnlyPage`
+	 * @default the config's `publicAccess.lanOnlyPage`
 	 */
 	lanOnlyPage?: boolean;
 	/** @default the Envoy Gateway chart's */
@@ -76,11 +76,11 @@ export class VirtualHost extends Construct {
 	lan: Gateway;
 	/**
 	 * HTTPS per hostname on the public port, which only the tunnel can reach: the app with `public` access, or the
-	 * LAN-only page with `lanOnlyPage`.
+	 * LAN-only page with `lanOnlyPage`. Only when the cluster has public access (`publicAccess`).
 	 */
 	public?: Gateway;
 	/**
-	 * The hostnames' public records, with `public`, when the cluster manages public DNS (`dns.enable`). Their target is
+	 * The hostnames' public records, with `public`. Their target is
 	 * the tunnel, which the public external-dns fills in.
 	 */
 	publicRecord?: DnsEndpoint;
@@ -126,10 +126,11 @@ export class VirtualHost extends Construct {
 			},
 		});
 
-		const config = getConfig(this);
-		const lanOnlyPage = this.access === "lan" && (props.lanOnlyPage ?? config.network.lanOnlyPage);
+		const { publicAccess } = getConfig(this);
+		const lanOnlyPage =
+			publicAccess.enable && this.access === "lan" && (props.lanOnlyPage ?? publicAccess.lanOnlyPage);
 		let publicHttpsListeners: GatewaySpecListeners[] = [];
-		if (this.access === "public") {
+		if (publicAccess.enable && this.access === "public") {
 			publicHttpsListeners = httpsListeners(PUBLIC_PORT);
 			this.public = new Gateway(this, "public", {
 				metadata: accessLabel("public"),
@@ -153,7 +154,7 @@ export class VirtualHost extends Construct {
 			lanOnly.attach(this.public);
 		}
 
-		if (this.public && config.dns.enable) {
+		if (this.public) {
 			this.publicRecord = new DnsEndpoint(this, "public-record", {
 				metadata: {},
 				spec: {

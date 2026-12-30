@@ -44,7 +44,7 @@ export class SystemChartsConstruct extends Construct {
 
 	envoyGateway: EnvoyGatewayChart;
 	lanDNS: LANDNSChart;
-	/** With `dns.enable` (the real cluster): the tunnel and the public records. */
+	/** With `publicAccess` (the real cluster): the tunnel and the public records. */
 	cloudflareTunnel?: CloudflareTunnelChart;
 	publicDNS?: PublicDNSChart;
 
@@ -104,7 +104,7 @@ export class SystemChartsConstruct extends Construct {
 			...props.defaultChartProps,
 			monitoringCRDs: this.prometheusOperator?.crds,
 		});
-		if (getConfig(this).dns.enable) {
+		if (getConfig(this).publicAccess.enable) {
 			this.cloudflareTunnel = new CloudflareTunnelChart(this, "cloudflare-tunnel", {
 				...props.defaultChartProps,
 				gatewayClass: this.envoyGateway.gatewayClass,
