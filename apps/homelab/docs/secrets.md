@@ -26,12 +26,22 @@ Everything else lives in 1Password (my Families account) and reaches the cluster
 
 ### Using secrets in charts
 
-Two constructs, both with `secretName`, `keyRef(key)` (for raw specs and CRDs) and `envValue(key)` (for cdk8s-plus containers):
+**Item names follow one convention**, which nothing in the config can change: an item belonging to one namespace is `<namespace>/<name>`, after the Secret it fills; a shared item is just `<name>`. Field labels are the Secret's keys.
 
-- **`OnePasswordSecret`**: values I keep in 1Password by hand, e.g. the Cloudflare API token. Props name the item and map Secret keys to its fields. Item titles can't contain `/`, since ESO resolves them as `op://<vault>/<item>/<field>`. The item must exist in both vaults for both environments to work.
-- **`GeneratedSecret`**: values nobody needs to know, e.g. database passwords. Each key gets its own `Password` generator; `static` adds fixed keys (e.g. a username) and `type` sets the Secret type.
-    - **Real cluster** (`secrets.onePassword.push`): the values are generated once into a staging Secret (`<name>-generated`) and pushed to 1Password with `updatePolicy: IfNotExists`, then the Secret is read back from 1Password. After a rebuild the generators make new values, the push is skipped because the item exists, and apps get the original values, which still match restored data.
+Three constructs, all with `secretName`, `keyRef(key)` (for raw specs and CRDs) and `envValue(key)` (for cdk8s-plus containers):
+
+- **`OnePasswordSecret`**: values I keep in 1Password by hand, from the item `<namespace>/<name>`. The whole item is read by title (ESO's single-field references, `op://<vault>/<item>/<field>`, can't contain the title's `/`) and templated down to the declared keys, so other fields (notes, usernames) don't leak into the Secret. The item must exist in each environment's vault that uses it.
+- **`GeneratedSecret`**: values nobody needs to know, e.g. database passwords. Each key gets its own `Password` generator; `static` adds fixed keys (e.g. a username), `templates` adds keys built from the others with ESO's templates (e.g. a connection URI), and `type` sets the Secret type.
+    - **Real cluster** (`secrets.onePassword.push`): the values are generated once into a staging Secret (`<name>-generated`) and pushed to 1Password with `updatePolicy: IfNotExists`, then the Secret is read back from 1Password. After a rebuild the generators make new values, the push is skipped because the item exists, and apps get the original values, which still match restored data. Templated keys are added to the final Secret, so they're never pushed.
     - **Local clusters** don't push: the Secret comes straight from the generators, once. Any number of local clusters can run without writing to 1Password.
+- **`SharedSecret`**: one item several namespaces use, e.g. the Cloudflare token. It's declared next to its owner (`SharedSecret.onePassword(...)`, with `OnePasswordSecret`'s props) and is a `ClusterExternalSecret` that copies the item into every namespace with the label `secrets.homelab.hamishwhc.com/<name>: "true"`. `copyToNamespace(scope, id)` adds that label to `scope`'s namespace (which must be managed by `NamespacesChart`) and returns a reference to the copy, which adds nothing to the manifests. The copy appears shortly after the label, like any ExternalSecret's Secret. Generated shared secrets aren't supported yet; they'd copy an explicitly created `GeneratedSecret`.
+
+The hand-kept items so far:
+
+| Item               | Fields                           | Used by                                                                    |
+| ------------------ | -------------------------------- | -------------------------------------------------------------------------- |
+| `cloudflare-token` | `apiToken`                       | cert-manager's ACME DNS-01 challenges (`charts/system/cloudflare.ts`)      |
+| `barman-cloud-s3`  | `accessKeyId`, `secretAccessKey` | database backups, when the config has a backup target (`docs/postgres.md`) |
 
 A pushed item is a **Server** item in `Homelab`, titled `<namespace>/<name>`, tagged `homelab`, `generated` and `ns:<namespace>`, with one concealed field per key. Editing a field changes the cluster's value at the next refresh (24 hours, or sooner by forcing one). Deleting the item makes the next push create it with the current values.
 

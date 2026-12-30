@@ -120,6 +120,8 @@ await cdk8sOpinionatedCli({
 						// Local clusters read their own vault, read-only, and keep generated secrets to themselves, so any
 						// number of them can run (see docs/secrets.md).
 						secrets: { onePassword: { vault: "Homelab Dev", push: false } },
+						// Local clusters don't back up.
+						backups: undefined,
 						images: {
 							...base.images,
 							destination: `${registry.name}:${registry.port}`,

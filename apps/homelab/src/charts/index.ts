@@ -18,6 +18,21 @@ export function getRootConstruct(scope: Construct): RootConstruct {
 	return RootConstructContext.get(scope);
 }
 
+/**
+ * The system charts, for charts built after them (core, apps). Inside the system charts they're still being
+ * constructed, so pass what's needed through props instead.
+ */
+export function getSystemCharts(scope: Construct): SystemChartsConstruct {
+	// Assigned once SystemChartsConstruct's constructor returns, so it's unset while the system charts are built.
+	const system: SystemChartsConstruct | undefined = getRootConstruct(scope).system;
+	if (!system) {
+		throw new Error(
+			"System charts aren't available while they're being constructed: pass what you need through props.",
+		);
+	}
+	return system;
+}
+
 export interface RootConstructProps {
 	config: Config;
 	environment: Environment;

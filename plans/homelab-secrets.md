@@ -14,4 +14,4 @@ The Talos bundle (sops) and app secrets (1Password, External Secrets, `Generated
 
 - **Etcd snapshots off the cluster** (with the backups work).
 - **Check pushes on the first real deploy.** Local clusters never push, so the prod path is only checked against ESO's source (v3.0.0): items are Server items with tags, one field per key, and `IfNotExists` skips existing items. After the first deploy, check a pushed item in `Homelab`, then delete a generated Secret and confirm it comes back with the same value.
-- **Create the `Cloudflare DNS` item** (API Credential, field `credential`) in `Homelab`. Local clusters never do DNS-01 (ACME is off), so `Homelab Dev` doesn't need it.
+- **Create the `cloudflare-token` item** (field `apiToken`) in `Homelab`. Local clusters never do DNS-01 (ACME is off), so `Homelab Dev` doesn't need it.

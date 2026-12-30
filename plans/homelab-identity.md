@@ -2,7 +2,7 @@
 
 Repo: cdk8s-monorepo (apps/homelab)
 Status: proposed
-Depends on: homelab-secrets.md, homelab-postgres.md
+Depends on: homelab-secrets.md
 
 ## Goal
 

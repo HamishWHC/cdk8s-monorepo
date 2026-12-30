@@ -26,6 +26,25 @@ export function addNamespace(scope: Construct, metadata: ApiObjectMetadata) {
 	return ctx.chart.addNamespace(scope, metadata);
 }
 
+/**
+ * Adds a label to the namespace `scope`'s chart deploys into. It must be one `NamespacesChart` manages (added with
+ * `addNamespace`), so not `default`.
+ */
+export function labelNamespace(scope: Construct, key: string, value: string) {
+	const ctx = NamespacesChartContext.get(scope);
+	if (!ctx.chart) {
+		throw new Error("`NamespacesChart` has not been setup for this construct tree.");
+	}
+	const name = Chart.of(scope).namespace ?? ctx.defaultNamespaceName ?? "default";
+	const namespace = ctx.chart.namespaces[name];
+	if (!namespace) {
+		throw new Error(
+			`Namespace ${name} isn't managed by NamespacesChart (add it with \`addNamespace\`), so it can't be labelled.`,
+		);
+	}
+	namespace.metadata.addLabel(key, value);
+}
+
 export function getDefaultNamespaceName(scope: Construct) {
 	const ctx = NamespacesChartContext.get(scope);
 	return ctx.defaultNamespaceName;

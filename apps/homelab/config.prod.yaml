@@ -5,8 +5,6 @@ domains:
     credentials:
       provider: cloudflare
       zoneId: $MAIN_ZONE_ID
-      apiToken:
-        item: Cloudflare DNS
 dns:
   enable: true
 acme:

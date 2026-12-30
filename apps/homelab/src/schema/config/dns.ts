@@ -11,16 +11,9 @@ export const ACMEConfig = featureToggle({
 });
 export type ACMEConfig = z.output<typeof ACMEConfig>;
 
-/** A field of a 1Password item, in the environment's vault (`secrets.onePassword.vault`). */
-export const OnePasswordField = z.object({
-	item: z.string().describe("The item's title (no `/`) or ID"),
-	field: z.string().default("credential").describe("The field's label; `credential` for API Credential items"),
-});
-
 export const CloudflareCredentials = z.object({
 	provider: z.literal("cloudflare"),
 	zoneId: z.string(),
-	apiToken: OnePasswordField.describe("The API token's 1Password item"),
 });
 export type CloudflareCredentials = z.infer<typeof CloudflareCredentials>;
 

@@ -560,6 +560,17 @@ export interface ClusterSpec {
   readonly imagePullSecrets?: ClusterSpecImagePullSecrets[];
 
   /**
+   * The time in seconds that is allowed for a PostgreSQL instance to stop
+   * after an immediate shutdown request (used, for example, when a primary
+   * must step down and cannot wait for a graceful shutdown). Once this time
+   * has passed with PostgreSQL still running, the instance is considered
+   * unresponsive. Default value is 30 seconds.
+   *
+   * @schema ClusterSpec#immediateShutdownTimeout
+   */
+  readonly immediateShutdownTimeout?: number;
+
+  /**
    * Metadata that will be inherited by all objects related to the Cluster
    *
    * @schema ClusterSpec#inheritedMetadata
@@ -602,6 +613,9 @@ export interface ClusterSpec {
    * decreased if the number of ready standbys is lower than this.
    * Undefined or 0 disable synchronous replication.
    *
+   * Deprecated: this field will be removed in CloudNativePG 1.33.0.
+   * Use `.spec.postgresql.synchronous` instead.
+   *
    * @schema ClusterSpec#maxSyncReplicas
    */
   readonly maxSyncReplicas?: number;
@@ -610,6 +624,9 @@ export interface ClusterSpec {
    * Minimum number of instances required in synchronous replication with the
    * primary. Undefined or 0 allow writes to complete when no standby is
    * available.
+   *
+   * Deprecated: this field will be removed in CloudNativePG 1.33.0.
+   * Use `.spec.postgresql.synchronous` instead.
    *
    * @schema ClusterSpec#minSyncReplicas
    */
@@ -638,6 +655,26 @@ export interface ClusterSpec {
   readonly plugins?: ClusterSpecPlugins[];
 
   /**
+   * Override the PodSecurityContext applied to every Pod of the cluster.
+   * When set, this overrides the operator's default PodSecurityContext for the cluster.
+   * If omitted, the operator defaults are used.
+   * This field doesn't have any effect if SecurityContextConstraints are present.
+   *
+   * @schema ClusterSpec#podSecurityContext
+   */
+  readonly podSecurityContext?: ClusterSpecPodSecurityContext;
+
+  /**
+   * PodSelectorRefs defines named pod label selectors that can be referenced
+   * in pg_hba rules using the ${podselector:NAME} syntax in the address field.
+   * The operator resolves matching pod IPs and the instance manager expands
+   * pg_hba lines accordingly. Only pods in the Cluster's own namespace are considered.
+   *
+   * @schema ClusterSpec#podSelectorRefs
+   */
+  readonly podSelectorRefs?: ClusterSpecPodSelectorRefs[];
+
+  /**
    * The GID of the `postgres` user inside the image, defaults to `26`
    *
    * @schema ClusterSpec#postgresGID
@@ -659,9 +696,22 @@ export interface ClusterSpec {
   readonly postgresql?: ClusterSpecPostgresql;
 
   /**
+   * Configuration of the Kubernetes `Lease` used to coordinate safe primary
+   * election within the cluster. When omitted, the operator applies built-in
+   * defaults; tune these values only if you understand the consequences for
+   * failover timing.
+   *
+   * @schema ClusterSpec#primaryLease
+   */
+  readonly primaryLease?: ClusterSpecPrimaryLease;
+
+  /**
    * Method to follow to upgrade the primary server during a rolling
    * update procedure, after all replicas have been successfully updated:
-   * it can be with a switchover (`switchover`) or in-place (`restart` - default)
+   * it can be with a switchover (`switchover`) or in-place (`restart` - default).
+   * Note: when using `switchover`, the operator will reject updates that change both
+   * the image name and PostgreSQL configuration parameters simultaneously to avoid
+   * configuration mismatches during the switchover process.
    *
    * @schema ClusterSpec#primaryUpdateMethod
    */
@@ -726,6 +776,15 @@ export interface ClusterSpec {
   readonly resources?: ClusterSpecResources;
 
   /**
+   * How changes to `resources` reach running instances: `recreate`
+   * (default) rolls the Pods, `inPlace` resizes them when possible and
+   * rolls them otherwise. `inPlace` requires Kubernetes 1.33 or later.
+   *
+   * @schema ClusterSpec#resourcesUpdateStrategy
+   */
+  readonly resourcesUpdateStrategy?: ClusterSpecResourcesUpdateStrategy;
+
+  /**
    * If specified, the pod will be dispatched by specified Kubernetes
    * scheduler. If not specified, the pod will be dispatched by the default
    * scheduler. More info:
@@ -745,6 +804,27 @@ export interface ClusterSpec {
   readonly seccompProfile?: ClusterSpecSeccompProfile;
 
   /**
+   * Override the SecurityContext applied to every Container in the Pod of the cluster.
+   * When set, this overrides the operator's default Container SecurityContext.
+   * If omitted, the operator defaults are used.
+   *
+   * @schema ClusterSpec#securityContext
+   */
+  readonly securityContext?: ClusterSpecSecurityContext;
+
+  /**
+   * Name of an existing ServiceAccount in the same namespace to use for the cluster.
+   * When specified, the operator will not create a new ServiceAccount
+   * but will use the provided one. This is useful for sharing a single
+   * ServiceAccount across multiple clusters (e.g., for cloud IAM configurations).
+   * If not specified, a ServiceAccount will be created with the cluster name.
+   * Mutually exclusive with ServiceAccountTemplate.
+   *
+   * @schema ClusterSpec#serviceAccountName
+   */
+  readonly serviceAccountName?: string;
+
+  /**
    * Configure the generation of the service account
    *
    * @schema ClusterSpec#serviceAccountTemplate
@@ -754,9 +834,10 @@ export interface ClusterSpec {
   /**
    * The time in seconds that controls the window of time reserved for the smart shutdown of Postgres to complete.
    * Make sure you reserve enough time for the operator to request a fast shutdown of Postgres
-   * (that is: `stopDelay` - `smartShutdownTimeout`). Default is 180 seconds.
+   * (that is: `stopDelay` - `smartShutdownTimeout`). The default is 0 seconds, which
+   * skips the smart shutdown and requests a fast shutdown right away.
+   * Before version 1.31, the default was 180 seconds.
    *
-   * @default 180 seconds.
    * @schema ClusterSpec#smartShutdownTimeout
    */
   readonly smartShutdownTimeout?: number;
@@ -851,6 +932,7 @@ export function toJson_ClusterSpec(obj: ClusterSpec | undefined): Record<string,
     'imageName': obj.imageName,
     'imagePullPolicy': obj.imagePullPolicy,
     'imagePullSecrets': obj.imagePullSecrets?.map(y => toJson_ClusterSpecImagePullSecrets(y)),
+    'immediateShutdownTimeout': obj.immediateShutdownTimeout,
     'inheritedMetadata': toJson_ClusterSpecInheritedMetadata(obj.inheritedMetadata),
     'instances': obj.instances,
     'livenessProbeTimeout': obj.livenessProbeTimeout,
@@ -861,9 +943,12 @@ export function toJson_ClusterSpec(obj: ClusterSpec | undefined): Record<string,
     'monitoring': toJson_ClusterSpecMonitoring(obj.monitoring),
     'nodeMaintenanceWindow': toJson_ClusterSpecNodeMaintenanceWindow(obj.nodeMaintenanceWindow),
     'plugins': obj.plugins?.map(y => toJson_ClusterSpecPlugins(y)),
+    'podSecurityContext': toJson_ClusterSpecPodSecurityContext(obj.podSecurityContext),
+    'podSelectorRefs': obj.podSelectorRefs?.map(y => toJson_ClusterSpecPodSelectorRefs(y)),
     'postgresGID': obj.postgresGid,
     'postgresUID': obj.postgresUid,
     'postgresql': toJson_ClusterSpecPostgresql(obj.postgresql),
+    'primaryLease': toJson_ClusterSpecPrimaryLease(obj.primaryLease),
     'primaryUpdateMethod': obj.primaryUpdateMethod,
     'primaryUpdateStrategy': obj.primaryUpdateStrategy,
     'priorityClassName': obj.priorityClassName,
@@ -872,8 +957,11 @@ export function toJson_ClusterSpec(obj: ClusterSpec | undefined): Record<string,
     'replica': toJson_ClusterSpecReplica(obj.replica),
     'replicationSlots': toJson_ClusterSpecReplicationSlots(obj.replicationSlots),
     'resources': toJson_ClusterSpecResources(obj.resources),
+    'resourcesUpdateStrategy': obj.resourcesUpdateStrategy,
     'schedulerName': obj.schedulerName,
     'seccompProfile': toJson_ClusterSpecSeccompProfile(obj.seccompProfile),
+    'securityContext': toJson_ClusterSpecSecurityContext(obj.securityContext),
+    'serviceAccountName': obj.serviceAccountName,
     'serviceAccountTemplate': toJson_ClusterSpecServiceAccountTemplate(obj.serviceAccountTemplate),
     'smartShutdownTimeout': obj.smartShutdownTimeout,
     'startDelay': obj.startDelay,
@@ -1661,6 +1749,17 @@ export interface ClusterSpecMonitoring {
   readonly enablePodMonitor?: boolean;
 
   /**
+   * The interval during which metrics computed from queries are considered current.
+   * Once it is exceeded, a new scrape will trigger a rerun
+   * of the queries.
+   * If not set, defaults to 30 seconds, in line with Prometheus scraping defaults.
+   * Setting this to zero disables the caching mechanism and can cause heavy load on the PostgreSQL server.
+   *
+   * @schema ClusterSpecMonitoring#metricsQueriesTTL
+   */
+  readonly metricsQueriesTtl?: string;
+
+  /**
    * The list of metric relabelings for the `PodMonitor`. Applied to samples before ingestion.
    *
    * Deprecated: This feature will be removed in an upcoming release. If
@@ -1700,6 +1799,7 @@ export function toJson_ClusterSpecMonitoring(obj: ClusterSpecMonitoring | undefi
     'customQueriesSecret': obj.customQueriesSecret?.map(y => toJson_ClusterSpecMonitoringCustomQueriesSecret(y)),
     'disableDefaultQueries': obj.disableDefaultQueries,
     'enablePodMonitor': obj.enablePodMonitor,
+    'metricsQueriesTTL': obj.metricsQueriesTtl,
     'podMonitorMetricRelabelings': obj.podMonitorMetricRelabelings?.map(y => toJson_ClusterSpecMonitoringPodMonitorMetricRelabelings(y)),
     'podMonitorRelabelings': obj.podMonitorRelabelings?.map(y => toJson_ClusterSpecMonitoringPodMonitorRelabelings(y)),
     'tls': toJson_ClusterSpecMonitoringTls(obj.tls),
@@ -1802,6 +1902,248 @@ export function toJson_ClusterSpecPlugins(obj: ClusterSpecPlugins | undefined): 
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * Override the PodSecurityContext applied to every Pod of the cluster.
+ * When set, this overrides the operator's default PodSecurityContext for the cluster.
+ * If omitted, the operator defaults are used.
+ * This field doesn't have any effect if SecurityContextConstraints are present.
+ *
+ * @schema ClusterSpecPodSecurityContext
+ */
+export interface ClusterSpecPodSecurityContext {
+  /**
+   * appArmorProfile is the AppArmor options to use by the containers in this pod.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#appArmorProfile
+   */
+  readonly appArmorProfile?: ClusterSpecPodSecurityContextAppArmorProfile;
+
+  /**
+   * A special supplemental group that applies to all containers in a pod.
+   * Some volume types allow the Kubelet to change the ownership of that volume
+   * to be owned by the pod:
+   *
+   * 1. The owning GID will be the FSGroup
+   * 2. The setgid bit is set (new files created in the volume will be owned by FSGroup)
+   * 3. The permission bits are OR'd with rw-rw----
+   *
+   * If unset, the Kubelet will not modify the ownership and permissions of any volume.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#fsGroup
+   */
+  readonly fsGroup?: number;
+
+  /**
+   * fsGroupChangePolicy defines behavior of changing ownership and permission of the volume
+   * before being exposed inside Pod. This field will only apply to
+   * volume types which support fsGroup based ownership(and permissions).
+   * It will have no effect on ephemeral volume types such as: secret, configmaps
+   * and emptydir.
+   * Valid values are "OnRootMismatch" and "Always". If not specified, "Always" is used.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#fsGroupChangePolicy
+   */
+  readonly fsGroupChangePolicy?: string;
+
+  /**
+   * The GID to run the entrypoint of the container process.
+   * Uses runtime default if unset.
+   * May also be set in SecurityContext.  If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence
+   * for that container.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#runAsGroup
+   */
+  readonly runAsGroup?: number;
+
+  /**
+   * Indicates that the container must run as a non-root user.
+   * If true, the Kubelet will validate the image at runtime to ensure that it
+   * does not run as UID 0 (root) and fail to start the container if it does.
+   * If unset or false, no such validation will be performed.
+   * May also be set in SecurityContext.  If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence.
+   *
+   * @schema ClusterSpecPodSecurityContext#runAsNonRoot
+   */
+  readonly runAsNonRoot?: boolean;
+
+  /**
+   * The UID to run the entrypoint of the container process.
+   * Defaults to user specified in image metadata if unspecified.
+   * May also be set in SecurityContext.  If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence
+   * for that container.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @default user specified in image metadata if unspecified.
+   * @schema ClusterSpecPodSecurityContext#runAsUser
+   */
+  readonly runAsUser?: number;
+
+  /**
+   * seLinuxChangePolicy defines how the container's SELinux label is applied to all volumes used by the Pod.
+   * It has no effect on nodes that do not support SELinux or to volumes does not support SELinux.
+   * Valid values are "MountOption" and "Recursive".
+   *
+   * "Recursive" means relabeling of all files on all Pod volumes by the container runtime.
+   * This may be slow for large volumes, but allows mixing privileged and unprivileged Pods sharing the same volume on the same node.
+   *
+   * "MountOption" mounts all eligible Pod volumes with `-o context` mount option.
+   * This requires all Pods that share the same volume to use the same SELinux label.
+   * It is not possible to share the same volume among privileged and unprivileged Pods.
+   * Eligible volumes are in-tree FibreChannel and iSCSI volumes, and all CSI volumes
+   * whose CSI driver announces SELinux support by setting spec.seLinuxMount: true in their
+   * CSIDriver instance. Other volumes are always re-labelled recursively.
+   *
+   * If not specified, "MountOption" is used.
+   *
+   * This field affects only Pods that have SELinux label set, either in PodSecurityContext or in SecurityContext of all containers.
+   *
+   * All Pods that use the same volume should use the same seLinuxChangePolicy, otherwise some pods can get stuck in ContainerCreating state.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#seLinuxChangePolicy
+   */
+  readonly seLinuxChangePolicy?: string;
+
+  /**
+   * The SELinux context to be applied to all containers.
+   * If unspecified, the container runtime will allocate a random SELinux context for each
+   * container.  May also be set in SecurityContext.  If set in
+   * both SecurityContext and PodSecurityContext, the value specified in SecurityContext
+   * takes precedence for that container.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#seLinuxOptions
+   */
+  readonly seLinuxOptions?: ClusterSpecPodSecurityContextSeLinuxOptions;
+
+  /**
+   * The seccomp options to use by the containers in this pod.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#seccompProfile
+   */
+  readonly seccompProfile?: ClusterSpecPodSecurityContextSeccompProfile;
+
+  /**
+   * A list of groups applied to the first process run in each container, in
+   * addition to the container's primary GID and fsGroup (if specified).  If
+   * the SupplementalGroupsPolicy feature is enabled, the
+   * supplementalGroupsPolicy field determines whether these are in addition
+   * to or instead of any group memberships defined in the container image.
+   * If unspecified, no additional groups are added, though group memberships
+   * defined in the container image may still be used, depending on the
+   * supplementalGroupsPolicy field.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#supplementalGroups
+   */
+  readonly supplementalGroups?: number[];
+
+  /**
+   * Defines how supplemental groups of the first container processes are calculated.
+   * Valid values are "Merge" and "Strict". If not specified, "Merge" is used.
+   * (Alpha) Using the field requires the SupplementalGroupsPolicy feature gate to be enabled
+   * and the container runtime must implement support for this feature.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#supplementalGroupsPolicy
+   */
+  readonly supplementalGroupsPolicy?: string;
+
+  /**
+   * Sysctls hold a list of namespaced sysctls used for the pod. Pods with unsupported
+   * sysctls (by the container runtime) might fail to launch.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecPodSecurityContext#sysctls
+   */
+  readonly sysctls?: ClusterSpecPodSecurityContextSysctls[];
+
+  /**
+   * The Windows specific settings applied to all containers.
+   * If unspecified, the options within a container's SecurityContext will be used.
+   * If set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.
+   * Note that this field cannot be set when spec.os.name is linux.
+   *
+   * @schema ClusterSpecPodSecurityContext#windowsOptions
+   */
+  readonly windowsOptions?: ClusterSpecPodSecurityContextWindowsOptions;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSecurityContext' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSecurityContext(obj: ClusterSpecPodSecurityContext | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'appArmorProfile': toJson_ClusterSpecPodSecurityContextAppArmorProfile(obj.appArmorProfile),
+    'fsGroup': obj.fsGroup,
+    'fsGroupChangePolicy': obj.fsGroupChangePolicy,
+    'runAsGroup': obj.runAsGroup,
+    'runAsNonRoot': obj.runAsNonRoot,
+    'runAsUser': obj.runAsUser,
+    'seLinuxChangePolicy': obj.seLinuxChangePolicy,
+    'seLinuxOptions': toJson_ClusterSpecPodSecurityContextSeLinuxOptions(obj.seLinuxOptions),
+    'seccompProfile': toJson_ClusterSpecPodSecurityContextSeccompProfile(obj.seccompProfile),
+    'supplementalGroups': obj.supplementalGroups?.map(y => y),
+    'supplementalGroupsPolicy': obj.supplementalGroupsPolicy,
+    'sysctls': obj.sysctls?.map(y => toJson_ClusterSpecPodSecurityContextSysctls(y)),
+    'windowsOptions': toJson_ClusterSpecPodSecurityContextWindowsOptions(obj.windowsOptions),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * PodSelectorRef defines a named pod label selector for use in pg_hba rules.
+ * Pods matching the selector in the Cluster's namespace will have their IPs
+ * resolved and made available for pg_hba address expansion via the
+ * `${podselector:NAME}` syntax.
+ *
+ * @schema ClusterSpecPodSelectorRefs
+ */
+export interface ClusterSpecPodSelectorRefs {
+  /**
+   * Name is the identifier used to reference this selector in pg_hba rules
+   * via the ${podselector:NAME} syntax in the address field.
+   *
+   * @schema ClusterSpecPodSelectorRefs#name
+   */
+  readonly name: string;
+
+  /**
+   * Selector is a label selector that identifies the pods whose IPs
+   * should be resolved. Only pods in the Cluster's namespace are considered.
+   *
+   * @schema ClusterSpecPodSelectorRefs#selector
+   */
+  readonly selector: ClusterSpecPodSelectorRefsSelector;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSelectorRefs' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSelectorRefs(obj: ClusterSpecPodSelectorRefs | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'selector': toJson_ClusterSpecPodSelectorRefsSelector(obj.selector),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * Configuration of the PostgreSQL server
  *
  * @schema ClusterSpecPostgresql
@@ -1841,7 +2183,9 @@ export interface ClusterSpecPostgresql {
 
   /**
    * PostgreSQL Host Based Authentication rules (lines to be appended
-   * to the pg_hba.conf file)
+   * to the pg_hba.conf file).
+   * Use the ${podselector:NAME} syntax to reference a pod selector;
+   * the rule will be expanded for each Pod IP matching that selector.
    *
    * @schema ClusterSpecPostgresql#pg_hba
    */
@@ -1874,6 +2218,12 @@ export interface ClusterSpecPostgresql {
   /**
    * Requirements to be met by sync replicas. This will affect how the "synchronous_standby_names" parameter will be
    * set up.
+   *
+   * This field only applies to the legacy synchronous replication method.
+   *
+   * Deprecated: this field will be removed in CloudNativePG 1.33.0, along
+   * with the method. Use the failure domain options of
+   * `.spec.postgresql.synchronous` instead.
    *
    * @schema ClusterSpecPostgresql#syncReplicaElectionConstraint
    */
@@ -1911,9 +2261,82 @@ export function toJson_ClusterSpecPostgresql(obj: ClusterSpecPostgresql | undefi
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * Configuration of the Kubernetes `Lease` used to coordinate safe primary
+ * election within the cluster. When omitted, the operator applies built-in
+ * defaults; tune these values only if you understand the consequences for
+ * failover timing.
+ *
+ * @schema ClusterSpecPrimaryLease
+ */
+export interface ClusterSpecPrimaryLease {
+  /**
+   * How long, in seconds, the primary lease is considered valid before it
+   * expires and another instance may acquire it. It must be greater than
+   * `renewDeadlineSeconds`.
+   * Defaults to 15.
+   *
+   * @default 15.
+   * @schema ClusterSpecPrimaryLease#leaseDurationSeconds
+   */
+  readonly leaseDurationSeconds?: number;
+
+  /**
+   * The TTL, in seconds, written when the primary explicitly releases the
+   * lease on a clean shutdown, allowing a replica to promote without waiting
+   * for the full lease duration to expire.
+   * Defaults to 1.
+   *
+   * @default 1.
+   * @schema ClusterSpecPrimaryLease#releasedLeaseDurationSeconds
+   */
+  readonly releasedLeaseDurationSeconds?: number;
+
+  /**
+   * How long, in seconds, the current primary keeps retrying to renew the
+   * lease before giving up and stopping. It must be smaller than
+   * `leaseDurationSeconds`.
+   * Defaults to 10.
+   *
+   * @default 10.
+   * @schema ClusterSpecPrimaryLease#renewDeadlineSeconds
+   */
+  readonly renewDeadlineSeconds?: number;
+
+  /**
+   * How frequently, in seconds, a non-holder instance retries acquiring or
+   * renewing the lease.
+   * Defaults to 2.
+   *
+   * @default 2.
+   * @schema ClusterSpecPrimaryLease#retryPeriodSeconds
+   */
+  readonly retryPeriodSeconds?: number;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPrimaryLease' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPrimaryLease(obj: ClusterSpecPrimaryLease | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'leaseDurationSeconds': obj.leaseDurationSeconds,
+    'releasedLeaseDurationSeconds': obj.releasedLeaseDurationSeconds,
+    'renewDeadlineSeconds': obj.renewDeadlineSeconds,
+    'retryPeriodSeconds': obj.retryPeriodSeconds,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * Method to follow to upgrade the primary server during a rolling
  * update procedure, after all replicas have been successfully updated:
- * it can be with a switchover (`switchover`) or in-place (`restart` - default)
+ * it can be with a switchover (`switchover`) or in-place (`restart` - default).
+ * Note: when using `switchover`, the operator will reject updates that change both
+ * the image name and PostgreSQL configuration parameters simultaneously to avoid
+ * configuration mismatches during the switchover process.
  *
  * @schema ClusterSpecPrimaryUpdateMethod
  */
@@ -2003,6 +2426,15 @@ export interface ClusterSpecProjectedVolumeTemplate {
   readonly defaultMode?: number;
 
   /**
+   * defaultUser is Optional: The owner UID of the created files by default.
+   * The defaultUser field is only used as a fallback when the item-level user field is unset.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema ClusterSpecProjectedVolumeTemplate#defaultUser
+   */
+  readonly defaultUser?: number;
+
+  /**
    * sources is the list of volume projections. Each entry in this list
    * handles one source.
    *
@@ -2019,6 +2451,7 @@ export function toJson_ClusterSpecProjectedVolumeTemplate(obj: ClusterSpecProjec
   if (obj === undefined) { return undefined; }
   const result = {
     'defaultMode': obj.defaultMode,
+    'defaultUser': obj.defaultUser,
     'sources': obj.sources?.map(y => toJson_ClusterSpecProjectedVolumeTemplateSources(y)),
   };
   // filter undefined values
@@ -2206,6 +2639,20 @@ export function toJson_ClusterSpecResources(obj: ClusterSpecResources | undefine
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * How changes to `resources` reach running instances: `recreate`
+ * (default) rolls the Pods, `inPlace` resizes them when possible and
+ * rolls them otherwise. `inPlace` requires Kubernetes 1.33 or later.
+ *
+ * @schema ClusterSpecResourcesUpdateStrategy
+ */
+export enum ClusterSpecResourcesUpdateStrategy {
+  /** recreate */
+  RECREATE = "recreate",
+  /** inPlace */
+  IN_PLACE = "inPlace",
+}
+
+/**
  * The SeccompProfile applied to every Pod and Container.
  * Defaults to: `RuntimeDefault`
  *
@@ -2245,6 +2692,169 @@ export function toJson_ClusterSpecSeccompProfile(obj: ClusterSpecSeccompProfile 
   const result = {
     'localhostProfile': obj.localhostProfile,
     'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Override the SecurityContext applied to every Container in the Pod of the cluster.
+ * When set, this overrides the operator's default Container SecurityContext.
+ * If omitted, the operator defaults are used.
+ *
+ * @schema ClusterSpecSecurityContext
+ */
+export interface ClusterSpecSecurityContext {
+  /**
+   * AllowPrivilegeEscalation controls whether a process can gain more
+   * privileges than its parent process. This bool directly controls if
+   * the no_new_privs flag will be set on the container process.
+   * AllowPrivilegeEscalation is true always when the container is:
+   * 1) run as Privileged
+   * 2) has CAP_SYS_ADMIN
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecSecurityContext#allowPrivilegeEscalation
+   */
+  readonly allowPrivilegeEscalation?: boolean;
+
+  /**
+   * appArmorProfile is the AppArmor options to use by this container. If set, this profile
+   * overrides the pod's appArmorProfile.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecSecurityContext#appArmorProfile
+   */
+  readonly appArmorProfile?: ClusterSpecSecurityContextAppArmorProfile;
+
+  /**
+   * The capabilities to add/drop when running containers.
+   * Defaults to the default set of capabilities granted by the container runtime.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @default the default set of capabilities granted by the container runtime.
+   * @schema ClusterSpecSecurityContext#capabilities
+   */
+  readonly capabilities?: ClusterSpecSecurityContextCapabilities;
+
+  /**
+   * Run container in privileged mode.
+   * Processes in privileged containers are essentially equivalent to root on the host.
+   * Defaults to false.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @default false.
+   * @schema ClusterSpecSecurityContext#privileged
+   */
+  readonly privileged?: boolean;
+
+  /**
+   * procMount denotes the type of proc mount to use for the containers.
+   * The default value is Default which uses the container runtime defaults for
+   * readonly paths and masked paths.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecSecurityContext#procMount
+   */
+  readonly procMount?: string;
+
+  /**
+   * Whether this container has a read-only root filesystem.
+   * Default is false.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @default false.
+   * @schema ClusterSpecSecurityContext#readOnlyRootFilesystem
+   */
+  readonly readOnlyRootFilesystem?: boolean;
+
+  /**
+   * The GID to run the entrypoint of the container process.
+   * Uses runtime default if unset.
+   * May also be set in PodSecurityContext.  If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecSecurityContext#runAsGroup
+   */
+  readonly runAsGroup?: number;
+
+  /**
+   * Indicates that the container must run as a non-root user.
+   * If true, the Kubelet will validate the image at runtime to ensure that it
+   * does not run as UID 0 (root) and fail to start the container if it does.
+   * If unset or false, no such validation will be performed.
+   * May also be set in PodSecurityContext.  If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence.
+   *
+   * @schema ClusterSpecSecurityContext#runAsNonRoot
+   */
+  readonly runAsNonRoot?: boolean;
+
+  /**
+   * The UID to run the entrypoint of the container process.
+   * Defaults to user specified in image metadata if unspecified.
+   * May also be set in PodSecurityContext.  If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @default user specified in image metadata if unspecified.
+   * @schema ClusterSpecSecurityContext#runAsUser
+   */
+  readonly runAsUser?: number;
+
+  /**
+   * The SELinux context to be applied to the container.
+   * If unspecified, the container runtime will allocate a random SELinux context for each
+   * container.  May also be set in PodSecurityContext.  If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecSecurityContext#seLinuxOptions
+   */
+  readonly seLinuxOptions?: ClusterSpecSecurityContextSeLinuxOptions;
+
+  /**
+   * The seccomp options to use by this container. If seccomp options are
+   * provided at both the pod & container level, the container options
+   * override the pod options.
+   * Note that this field cannot be set when spec.os.name is windows.
+   *
+   * @schema ClusterSpecSecurityContext#seccompProfile
+   */
+  readonly seccompProfile?: ClusterSpecSecurityContextSeccompProfile;
+
+  /**
+   * The Windows specific settings applied to all containers.
+   * If unspecified, the options from the PodSecurityContext will be used.
+   * If set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.
+   * Note that this field cannot be set when spec.os.name is linux.
+   *
+   * @schema ClusterSpecSecurityContext#windowsOptions
+   */
+  readonly windowsOptions?: ClusterSpecSecurityContextWindowsOptions;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecSecurityContext' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecSecurityContext(obj: ClusterSpecSecurityContext | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'allowPrivilegeEscalation': obj.allowPrivilegeEscalation,
+    'appArmorProfile': toJson_ClusterSpecSecurityContextAppArmorProfile(obj.appArmorProfile),
+    'capabilities': toJson_ClusterSpecSecurityContextCapabilities(obj.capabilities),
+    'privileged': obj.privileged,
+    'procMount': obj.procMount,
+    'readOnlyRootFilesystem': obj.readOnlyRootFilesystem,
+    'runAsGroup': obj.runAsGroup,
+    'runAsNonRoot': obj.runAsNonRoot,
+    'runAsUser': obj.runAsUser,
+    'seLinuxOptions': toJson_ClusterSpecSecurityContextSeLinuxOptions(obj.seLinuxOptions),
+    'seccompProfile': toJson_ClusterSpecSecurityContextSeccompProfile(obj.seccompProfile),
+    'windowsOptions': toJson_ClusterSpecSecurityContextWindowsOptions(obj.windowsOptions),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -2820,9 +3430,10 @@ export interface ClusterSpecAffinityTolerations {
 
   /**
    * Operator represents a key's relationship to the value.
-   * Valid operators are Exists and Equal. Defaults to Equal.
+   * Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
    * Exists is equivalent to wildcard for value, so that a pod can
    * tolerate all taints of a particular category.
+   * Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
    *
    * @default Equal.
    * @schema ClusterSpecAffinityTolerations#operator
@@ -2931,6 +3542,15 @@ export interface ClusterSpecBackupBarmanObjectStore {
   readonly historyTags?: { [key: string]: string };
 
   /**
+   * How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),
+   * `path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).
+   * Requires s3Credentials and Barman 3.18 or later.
+   *
+   * @schema ClusterSpecBackupBarmanObjectStore#s3AddressingStyle
+   */
+  readonly s3AddressingStyle?: ClusterSpecBackupBarmanObjectStoreS3AddressingStyle;
+
+  /**
    * The credentials to use to upload data to S3
    *
    * @schema ClusterSpecBackupBarmanObjectStore#s3Credentials
@@ -2977,6 +3597,7 @@ export function toJson_ClusterSpecBackupBarmanObjectStore(obj: ClusterSpecBackup
     'endpointURL': obj.endpointUrl,
     'googleCredentials': toJson_ClusterSpecBackupBarmanObjectStoreGoogleCredentials(obj.googleCredentials),
     'historyTags': ((obj.historyTags) === undefined) ? undefined : (Object.entries(obj.historyTags).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {})),
+    's3AddressingStyle': obj.s3AddressingStyle,
     's3Credentials': toJson_ClusterSpecBackupBarmanObjectStoreS3Credentials(obj.s3Credentials),
     'serverName': obj.serverName,
     'tags': ((obj.tags) === undefined) ? undefined : (Object.entries(obj.tags).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {})),
@@ -3096,6 +3717,17 @@ export function toJson_ClusterSpecBackupVolumeSnapshot(obj: ClusterSpecBackupVol
  */
 export interface ClusterSpecBootstrapInitdb {
   /**
+   * Allows the `PUBLIC` pseudo-role to keep the `CONNECT` privilege on the
+   * `postgres` database, as PostgreSQL grants it by default. When `false`
+   * (the default), the operator revokes it when the cluster is bootstrapped.
+   * It only applies when the cluster is bootstrapped with `initdb`: the
+   * privileges of existing databases are never changed.
+   *
+   * @schema ClusterSpecBootstrapInitdb#allowPublicConnectToPostgres
+   */
+  readonly allowPublicConnectToPostgres?: boolean;
+
+  /**
    * Specifies the locale name when the builtin provider is used.
    * This option requires `localeProvider` to be set to `builtin`.
    * Available from PostgreSQL 17.
@@ -3105,8 +3737,10 @@ export interface ClusterSpecBootstrapInitdb {
   readonly builtinLocale?: string;
 
   /**
-   * Whether the `-k` option should be passed to initdb,
-   * enabling checksums on data pages (default: `false`)
+   * Whether data checksums are enabled on data pages, to help detect
+   * corruption by the I/O system that would otherwise be silent
+   * (default: `false` before PostgreSQL 18, `true` from PostgreSQL 18 on,
+   * matching the initdb default in each case).
    *
    * @schema ClusterSpecBootstrapInitdb#dataChecksums
    */
@@ -3183,6 +3817,7 @@ export interface ClusterSpecBootstrapInitdb {
 
   /**
    * The list of options that must be passed to initdb when creating the cluster.
+   *
    * Deprecated: This could lead to inconsistent configurations,
    * please use the explicit provided parameters instead.
    * If defined, explicit values will be ignored.
@@ -3291,6 +3926,7 @@ export interface ClusterSpecBootstrapInitdb {
 export function toJson_ClusterSpecBootstrapInitdb(obj: ClusterSpecBootstrapInitdb | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'allowPublicConnectToPostgres': obj.allowPublicConnectToPostgres,
     'builtinLocale': obj.builtinLocale,
     'dataChecksums': obj.dataChecksums,
     'database': obj.database,
@@ -3326,6 +3962,20 @@ export function toJson_ClusterSpecBootstrapInitdb(obj: ClusterSpecBootstrapInitd
  */
 export interface ClusterSpecBootstrapPgBasebackup {
   /**
+   * List of custom options to pass to the `pg_basebackup` command.
+   *
+   * IMPORTANT: Use with caution. The operator rejects the options it relies on,
+   * as listed in the bootstrap documentation, but it does not validate the
+   * others, and some of them may still interfere with its intended
+   * functionality or design.
+   * You are responsible for ensuring that the provided options are compatible
+   * with your environment and PostgreSQL version.
+   *
+   * @schema ClusterSpecBootstrapPgBasebackup#additionalArgs
+   */
+  readonly additionalArgs?: string[];
+
+  /**
    * Name of the database used by the application. Default: `app`.
    *
    * @schema ClusterSpecBootstrapPgBasebackup#database
@@ -3356,6 +4006,14 @@ export interface ClusterSpecBootstrapPgBasebackup {
    * @schema ClusterSpecBootstrapPgBasebackup#source
    */
   readonly source: string;
+
+  /**
+   * Maps each tablespace declared in `spec.tablespaces` to its location
+   * in the source instance.
+   *
+   * @schema ClusterSpecBootstrapPgBasebackup#tablespaceMapping
+   */
+  readonly tablespaceMapping?: ClusterSpecBootstrapPgBasebackupTablespaceMapping[];
 }
 
 /**
@@ -3365,10 +4023,12 @@ export interface ClusterSpecBootstrapPgBasebackup {
 export function toJson_ClusterSpecBootstrapPgBasebackup(obj: ClusterSpecBootstrapPgBasebackup | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'additionalArgs': obj.additionalArgs?.map(y => y),
     'database': obj.database,
     'owner': obj.owner,
     'secret': toJson_ClusterSpecBootstrapPgBasebackupSecret(obj.secret),
     'source': obj.source,
+    'tablespaceMapping': obj.tablespaceMapping?.map(y => toJson_ClusterSpecBootstrapPgBasebackupTablespaceMapping(y)),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -3773,6 +4433,15 @@ export interface ClusterSpecExternalClustersBarmanObjectStore {
   readonly historyTags?: { [key: string]: string };
 
   /**
+   * How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),
+   * `path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).
+   * Requires s3Credentials and Barman 3.18 or later.
+   *
+   * @schema ClusterSpecExternalClustersBarmanObjectStore#s3AddressingStyle
+   */
+  readonly s3AddressingStyle?: ClusterSpecExternalClustersBarmanObjectStoreS3AddressingStyle;
+
+  /**
    * The credentials to use to upload data to S3
    *
    * @schema ClusterSpecExternalClustersBarmanObjectStore#s3Credentials
@@ -3819,6 +4488,7 @@ export function toJson_ClusterSpecExternalClustersBarmanObjectStore(obj: Cluster
     'endpointURL': obj.endpointUrl,
     'googleCredentials': toJson_ClusterSpecExternalClustersBarmanObjectStoreGoogleCredentials(obj.googleCredentials),
     'historyTags': ((obj.historyTags) === undefined) ? undefined : (Object.entries(obj.historyTags).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {})),
+    's3AddressingStyle': obj.s3AddressingStyle,
     's3Credentials': toJson_ClusterSpecExternalClustersBarmanObjectStoreS3Credentials(obj.s3Credentials),
     'serverName': obj.serverName,
     'tags': ((obj.tags) === undefined) ? undefined : (Object.entries(obj.tags).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {})),
@@ -4156,6 +4826,8 @@ export interface ClusterSpecManagedRoles {
   /**
    * List of one or more existing roles to which this role will be
    * immediately added as a new member. Default empty.
+   * Changes to the list are applied to an existing role through
+   * `GRANT` and `REVOKE` statements, not only at role creation.
    *
    * @schema ClusterSpecManagedRoles#inRoles
    */
@@ -4163,7 +4835,7 @@ export interface ClusterSpecManagedRoles {
 
   /**
    * Whether a role "inherits" the privileges of roles it is a member of.
-   * Defaults is `true`.
+   * Default is `true`.
    *
    * @default true`.
    * @schema ClusterSpecManagedRoles#inherit
@@ -4189,8 +4861,10 @@ export interface ClusterSpecManagedRoles {
   readonly name: string;
 
   /**
-   * Secret containing the password of the role (if present)
-   * If null, the password will be ignored unless DisablePassword is set
+   * Secret containing the password of the role (if present).
+   * If null, the password will be ignored unless DisablePassword is set.
+   * When set, the secret must follow the `kubernetes.io/basic-auth` format
+   * and contain both a `username` and a `password` field.
    *
    * @schema ClusterSpecManagedRoles#passwordSecret
    */
@@ -4224,6 +4898,10 @@ export interface ClusterSpecManagedRoles {
   /**
    * Date and time after which the role's password is no longer valid.
    * When omitted, the password will never expire (default).
+   * On a `DatabaseRole` whose password the operator generates with a
+   * `password.duration`, this is controlled by the operator instead: the role
+   * is valid until the generated password expires, and setting `validUntil`
+   * explicitly is rejected.
    *
    * @schema ClusterSpecManagedRoles#validUntil
    */
@@ -4592,6 +5270,291 @@ export function toJson_ClusterSpecMonitoringTls(obj: ClusterSpecMonitoringTls | 
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * appArmorProfile is the AppArmor options to use by the containers in this pod.
+ * Note that this field cannot be set when spec.os.name is windows.
+ *
+ * @schema ClusterSpecPodSecurityContextAppArmorProfile
+ */
+export interface ClusterSpecPodSecurityContextAppArmorProfile {
+  /**
+   * localhostProfile indicates a profile loaded on the node that should be used.
+   * The profile must be preconfigured on the node to work.
+   * Must match the loaded name of the profile.
+   * Must be set if and only if type is "Localhost".
+   *
+   * @schema ClusterSpecPodSecurityContextAppArmorProfile#localhostProfile
+   */
+  readonly localhostProfile?: string;
+
+  /**
+   * type indicates which kind of AppArmor profile will be applied.
+   * Valid options are:
+   * Localhost - a profile pre-loaded on the node.
+   * RuntimeDefault - the container runtime's default profile.
+   * Unconfined - no AppArmor enforcement.
+   *
+   * @schema ClusterSpecPodSecurityContextAppArmorProfile#type
+   */
+  readonly type: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSecurityContextAppArmorProfile' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSecurityContextAppArmorProfile(obj: ClusterSpecPodSecurityContextAppArmorProfile | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'localhostProfile': obj.localhostProfile,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The SELinux context to be applied to all containers.
+ * If unspecified, the container runtime will allocate a random SELinux context for each
+ * container.  May also be set in SecurityContext.  If set in
+ * both SecurityContext and PodSecurityContext, the value specified in SecurityContext
+ * takes precedence for that container.
+ * Note that this field cannot be set when spec.os.name is windows.
+ *
+ * @schema ClusterSpecPodSecurityContextSeLinuxOptions
+ */
+export interface ClusterSpecPodSecurityContextSeLinuxOptions {
+  /**
+   * Level is SELinux level label that applies to the container.
+   *
+   * @schema ClusterSpecPodSecurityContextSeLinuxOptions#level
+   */
+  readonly level?: string;
+
+  /**
+   * Role is a SELinux role label that applies to the container.
+   *
+   * @schema ClusterSpecPodSecurityContextSeLinuxOptions#role
+   */
+  readonly role?: string;
+
+  /**
+   * Type is a SELinux type label that applies to the container.
+   *
+   * @schema ClusterSpecPodSecurityContextSeLinuxOptions#type
+   */
+  readonly type?: string;
+
+  /**
+   * User is a SELinux user label that applies to the container.
+   *
+   * @schema ClusterSpecPodSecurityContextSeLinuxOptions#user
+   */
+  readonly user?: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSecurityContextSeLinuxOptions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSecurityContextSeLinuxOptions(obj: ClusterSpecPodSecurityContextSeLinuxOptions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'level': obj.level,
+    'role': obj.role,
+    'type': obj.type,
+    'user': obj.user,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The seccomp options to use by the containers in this pod.
+ * Note that this field cannot be set when spec.os.name is windows.
+ *
+ * @schema ClusterSpecPodSecurityContextSeccompProfile
+ */
+export interface ClusterSpecPodSecurityContextSeccompProfile {
+  /**
+   * localhostProfile indicates a profile defined in a file on the node should be used.
+   * The profile must be preconfigured on the node to work.
+   * Must be a descending path, relative to the kubelet's configured seccomp profile location.
+   * Must be set if type is "Localhost". Must NOT be set for any other type.
+   *
+   * @schema ClusterSpecPodSecurityContextSeccompProfile#localhostProfile
+   */
+  readonly localhostProfile?: string;
+
+  /**
+   * type indicates which kind of seccomp profile will be applied.
+   * Valid options are:
+   *
+   * Localhost - a profile defined in a file on the node should be used.
+   * RuntimeDefault - the container runtime default profile should be used.
+   * Unconfined - no profile should be applied.
+   *
+   * @schema ClusterSpecPodSecurityContextSeccompProfile#type
+   */
+  readonly type: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSecurityContextSeccompProfile' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSecurityContextSeccompProfile(obj: ClusterSpecPodSecurityContextSeccompProfile | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'localhostProfile': obj.localhostProfile,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Sysctl defines a kernel parameter to be set
+ *
+ * @schema ClusterSpecPodSecurityContextSysctls
+ */
+export interface ClusterSpecPodSecurityContextSysctls {
+  /**
+   * Name of a property to set
+   *
+   * @schema ClusterSpecPodSecurityContextSysctls#name
+   */
+  readonly name: string;
+
+  /**
+   * Value of a property to set
+   *
+   * @schema ClusterSpecPodSecurityContextSysctls#value
+   */
+  readonly value: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSecurityContextSysctls' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSecurityContextSysctls(obj: ClusterSpecPodSecurityContextSysctls | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'value': obj.value,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The Windows specific settings applied to all containers.
+ * If unspecified, the options within a container's SecurityContext will be used.
+ * If set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.
+ * Note that this field cannot be set when spec.os.name is linux.
+ *
+ * @schema ClusterSpecPodSecurityContextWindowsOptions
+ */
+export interface ClusterSpecPodSecurityContextWindowsOptions {
+  /**
+   * GMSACredentialSpec is where the GMSA admission webhook
+   * (https://github.com/kubernetes-sigs/windows-gmsa) inlines the contents of the
+   * GMSA credential spec named by the GMSACredentialSpecName field.
+   *
+   * @schema ClusterSpecPodSecurityContextWindowsOptions#gmsaCredentialSpec
+   */
+  readonly gmsaCredentialSpec?: string;
+
+  /**
+   * GMSACredentialSpecName is the name of the GMSA credential spec to use.
+   *
+   * @schema ClusterSpecPodSecurityContextWindowsOptions#gmsaCredentialSpecName
+   */
+  readonly gmsaCredentialSpecName?: string;
+
+  /**
+   * HostProcess determines if a container should be run as a 'Host Process' container.
+   * All of a Pod's containers must have the same effective HostProcess value
+   * (it is not allowed to have a mix of HostProcess containers and non-HostProcess containers).
+   * In addition, if HostProcess is true then HostNetwork must also be set to true.
+   *
+   * @schema ClusterSpecPodSecurityContextWindowsOptions#hostProcess
+   */
+  readonly hostProcess?: boolean;
+
+  /**
+   * The UserName in Windows to run the entrypoint of the container process.
+   * Defaults to the user specified in image metadata if unspecified.
+   * May also be set in PodSecurityContext. If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence.
+   *
+   * @default the user specified in image metadata if unspecified.
+   * @schema ClusterSpecPodSecurityContextWindowsOptions#runAsUserName
+   */
+  readonly runAsUserName?: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSecurityContextWindowsOptions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSecurityContextWindowsOptions(obj: ClusterSpecPodSecurityContextWindowsOptions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'gmsaCredentialSpec': obj.gmsaCredentialSpec,
+    'gmsaCredentialSpecName': obj.gmsaCredentialSpecName,
+    'hostProcess': obj.hostProcess,
+    'runAsUserName': obj.runAsUserName,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Selector is a label selector that identifies the pods whose IPs
+ * should be resolved. Only pods in the Cluster's namespace are considered.
+ *
+ * @schema ClusterSpecPodSelectorRefsSelector
+ */
+export interface ClusterSpecPodSelectorRefsSelector {
+  /**
+   * matchExpressions is a list of label selector requirements. The requirements are ANDed.
+   *
+   * @schema ClusterSpecPodSelectorRefsSelector#matchExpressions
+   */
+  readonly matchExpressions?: ClusterSpecPodSelectorRefsSelectorMatchExpressions[];
+
+  /**
+   * matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+   * map is equivalent to an element of matchExpressions, whose key field is "key", the
+   * operator is "In", and the values array contains only "value". The requirements are ANDed.
+   *
+   * @schema ClusterSpecPodSelectorRefsSelector#matchLabels
+   */
+  readonly matchLabels?: { [key: string]: string };
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSelectorRefsSelector' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSelectorRefsSelector(obj: ClusterSpecPodSelectorRefsSelector | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'matchExpressions': obj.matchExpressions?.map(y => toJson_ClusterSpecPodSelectorRefsSelectorMatchExpressions(y)),
+    'matchLabels': ((obj.matchLabels) === undefined) ? undefined : (Object.entries(obj.matchLabels).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {})),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * ExtensionConfiguration is the configuration used to add
  * PostgreSQL extensions to the Cluster.
  *
@@ -4599,12 +5562,31 @@ export function toJson_ClusterSpecMonitoringTls(obj: ClusterSpecMonitoringTls | 
  */
 export interface ClusterSpecPostgresqlExtensions {
   /**
+   * A list of directories within the image to be appended to the
+   * PostgreSQL process's `PATH` environment variable.
+   *
+   * @schema ClusterSpecPostgresqlExtensions#bin_path
+   */
+  readonly binPath?: string[];
+
+  /**
    * The list of directories inside the image which should be added to dynamic_library_path.
    * If not defined, defaults to "/lib".
    *
    * @schema ClusterSpecPostgresqlExtensions#dynamic_library_path
    */
   readonly dynamicLibraryPath?: string[];
+
+  /**
+   * Env is a list of custom environment variables to be set in the
+   * PostgreSQL process for this extension. It is the responsibility of the
+   * cluster administrator to ensure the variables are correct for the
+   * specific extension. Note that changes to these variables require
+   * a manual cluster restart to take effect.
+   *
+   * @schema ClusterSpecPostgresqlExtensions#env
+   */
+  readonly env?: ClusterSpecPostgresqlExtensionsEnv[];
 
   /**
    * The list of directories inside the image which should be added to extension_control_path.
@@ -4615,11 +5597,11 @@ export interface ClusterSpecPostgresqlExtensions {
   readonly extensionControlPath?: string[];
 
   /**
-   * The image containing the extension, required
+   * The image containing the extension.
    *
    * @schema ClusterSpecPostgresqlExtensions#image
    */
-  readonly image: ClusterSpecPostgresqlExtensionsImage;
+  readonly image?: ClusterSpecPostgresqlExtensionsImage;
 
   /**
    * The list of directories inside the image which should be added to ld_library_path.
@@ -4629,7 +5611,9 @@ export interface ClusterSpecPostgresqlExtensions {
   readonly ldLibraryPath?: string[];
 
   /**
-   * The name of the extension, required
+   * The name of the extension, required. The limit of 59 characters
+   * leaves room for the prefix the operator adds when deriving the
+   * extension's Kubernetes Volume name (capped at 63 characters).
    *
    * @schema ClusterSpecPostgresqlExtensions#name
    */
@@ -4643,7 +5627,9 @@ export interface ClusterSpecPostgresqlExtensions {
 export function toJson_ClusterSpecPostgresqlExtensions(obj: ClusterSpecPostgresqlExtensions | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'bin_path': obj.binPath?.map(y => y),
     'dynamic_library_path': obj.dynamicLibraryPath?.map(y => y),
+    'env': obj.env?.map(y => toJson_ClusterSpecPostgresqlExtensionsEnv(y)),
     'extension_control_path': obj.extensionControlPath?.map(y => y),
     'image': toJson_ClusterSpecPostgresqlExtensionsImage(obj.image),
     'ld_library_path': obj.ldLibraryPath?.map(y => y),
@@ -4726,6 +5712,12 @@ export function toJson_ClusterSpecPostgresqlLdap(obj: ClusterSpecPostgresqlLdap 
  * Requirements to be met by sync replicas. This will affect how the "synchronous_standby_names" parameter will be
  * set up.
  *
+ * This field only applies to the legacy synchronous replication method.
+ *
+ * Deprecated: this field will be removed in CloudNativePG 1.33.0, along
+ * with the method. Use the failure domain options of
+ * `.spec.postgresql.synchronous` instead.
+ *
  * @schema ClusterSpecPostgresqlSyncReplicaElectionConstraint
  */
 export interface ClusterSpecPostgresqlSyncReplicaElectionConstraint {
@@ -4780,6 +5772,15 @@ export interface ClusterSpecPostgresqlSynchronous {
   readonly dataDurability?: ClusterSpecPostgresqlSynchronousDataDurability;
 
   /**
+   * FailoverQuorum enables a quorum-based check before failover, improving
+   * data durability and safety during failover events in CloudNativePG-managed
+   * PostgreSQL clusters.
+   *
+   * @schema ClusterSpecPostgresqlSynchronous#failoverQuorum
+   */
+  readonly failoverQuorum?: boolean;
+
+  /**
    * Specifies the maximum number of local cluster pods that can be
    * automatically included in the `synchronous_standby_names` option in
    * PostgreSQL.
@@ -4798,12 +5799,55 @@ export interface ClusterSpecPostgresqlSynchronous {
   readonly method: ClusterSpecPostgresqlSynchronousMethod;
 
   /**
+   * NodeFailureDomainKeys is a list of Node label keys used to define
+   * failure domains. The values are read exclusively from the labels of the
+   * Node hosting each instance Pod: when a Node cannot be found (for
+   * example, drained or deleted after the Pod was scheduled), the whole
+   * topology extraction fails and the constraint is not applied. When set,
+   * the operator selects synchronous replicas from instances running on
+   * nodes whose label values differ from the primary's node for all the
+   * specified keys, so that synchronous replication spans failure domains
+   * such as availability zones or regions.
+   * When the replicas in failure domains different from the primary's are
+   * not enough to satisfy the configured number of synchronous standbys,
+   * the constraint is not applied and synchronous replicas are selected as
+   * if this field were not set.
+   * Mutually exclusive with `podFailureDomainKeys`.
+   *
+   * @schema ClusterSpecPostgresqlSynchronous#nodeFailureDomainKeys
+   */
+  readonly nodeFailureDomainKeys?: string[];
+
+  /**
    * Specifies the number of synchronous standby servers that
    * transactions must wait for responses from.
    *
    * @schema ClusterSpecPostgresqlSynchronous#number
    */
   readonly number: number;
+
+  /**
+   * PodFailureDomainKeys is a list of Pod label keys used to define failure
+   * domains. The values are read exclusively from the labels of each
+   * instance Pod: a listed label that is not present on the Pod makes the
+   * whole topology extraction fail, so that the constraint is not applied,
+   * and the Node hosting the Pod is never consulted. When
+   * set, the operator selects synchronous replicas from instances whose
+   * label values differ from the primary's for all the specified keys, so
+   * that synchronous replication spans failure domains such as availability
+   * zones or regions. Starting from Kubernetes 1.35, the
+   * `topology.kubernetes.io/zone` and `topology.kubernetes.io/region`
+   * labels are automatically copied from the Node onto each Pod at
+   * scheduling time.
+   * When the replicas in failure domains different from the primary's are
+   * not enough to satisfy the configured number of synchronous standbys,
+   * the constraint is not applied and synchronous replicas are selected as
+   * if this field were not set.
+   * Mutually exclusive with `nodeFailureDomainKeys`.
+   *
+   * @schema ClusterSpecPostgresqlSynchronous#podFailureDomainKeys
+   */
+  readonly podFailureDomainKeys?: string[];
 
   /**
    * A user-defined list of application names to be added to
@@ -4832,9 +5876,12 @@ export function toJson_ClusterSpecPostgresqlSynchronous(obj: ClusterSpecPostgres
   if (obj === undefined) { return undefined; }
   const result = {
     'dataDurability': obj.dataDurability,
+    'failoverQuorum': obj.failoverQuorum,
     'maxStandbyNamesFromCluster': obj.maxStandbyNamesFromCluster,
     'method': obj.method,
+    'nodeFailureDomainKeys': obj.nodeFailureDomainKeys?.map(y => y),
     'number': obj.number,
+    'podFailureDomainKeys': obj.podFailureDomainKeys?.map(y => y),
     'standbyNamesPost': obj.standbyNamesPost?.map(y => y),
     'standbyNamesPre': obj.standbyNamesPre?.map(y => y),
   };
@@ -4867,11 +5914,13 @@ export interface ClusterSpecProbesLiveness {
   readonly initialDelaySeconds?: number;
 
   /**
-   * Configure the feature that extends the liveness probe for a primary
-   * instance. In addition to the basic checks, this verifies whether the
-   * primary is isolated from the Kubernetes API server and from its
-   * replicas, ensuring that it can be safely shut down if network
-   * partition or API unavailability is detected. Enabled by default.
+   * Configure the primary isolation check, which stops a primary whose
+   * primary lease has gone past its renew deadline without a successful
+   * renewal, when at least one other instance is unreachable or names a
+   * different target primary, so that it stops accepting writes it can no
+   * longer safely serve. Its reaction time is set by the `primaryLease`
+   * timings and by `requestTimeout`, not by the liveness probe settings this
+   * stanza lives under. Enabled by default.
    *
    * @schema ClusterSpecProbesLiveness#isolationCheck
    */
@@ -5424,6 +6473,257 @@ export class ClusterSpecResourcesRequests {
 }
 
 /**
+ * appArmorProfile is the AppArmor options to use by this container. If set, this profile
+ * overrides the pod's appArmorProfile.
+ * Note that this field cannot be set when spec.os.name is windows.
+ *
+ * @schema ClusterSpecSecurityContextAppArmorProfile
+ */
+export interface ClusterSpecSecurityContextAppArmorProfile {
+  /**
+   * localhostProfile indicates a profile loaded on the node that should be used.
+   * The profile must be preconfigured on the node to work.
+   * Must match the loaded name of the profile.
+   * Must be set if and only if type is "Localhost".
+   *
+   * @schema ClusterSpecSecurityContextAppArmorProfile#localhostProfile
+   */
+  readonly localhostProfile?: string;
+
+  /**
+   * type indicates which kind of AppArmor profile will be applied.
+   * Valid options are:
+   * Localhost - a profile pre-loaded on the node.
+   * RuntimeDefault - the container runtime's default profile.
+   * Unconfined - no AppArmor enforcement.
+   *
+   * @schema ClusterSpecSecurityContextAppArmorProfile#type
+   */
+  readonly type: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecSecurityContextAppArmorProfile' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecSecurityContextAppArmorProfile(obj: ClusterSpecSecurityContextAppArmorProfile | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'localhostProfile': obj.localhostProfile,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The capabilities to add/drop when running containers.
+ * Defaults to the default set of capabilities granted by the container runtime.
+ * Note that this field cannot be set when spec.os.name is windows.
+ *
+ * @default the default set of capabilities granted by the container runtime.
+ * @schema ClusterSpecSecurityContextCapabilities
+ */
+export interface ClusterSpecSecurityContextCapabilities {
+  /**
+   * Added capabilities
+   *
+   * @schema ClusterSpecSecurityContextCapabilities#add
+   */
+  readonly add?: string[];
+
+  /**
+   * Removed capabilities
+   *
+   * @schema ClusterSpecSecurityContextCapabilities#drop
+   */
+  readonly drop?: string[];
+}
+
+/**
+ * Converts an object of type 'ClusterSpecSecurityContextCapabilities' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecSecurityContextCapabilities(obj: ClusterSpecSecurityContextCapabilities | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'add': obj.add?.map(y => y),
+    'drop': obj.drop?.map(y => y),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The SELinux context to be applied to the container.
+ * If unspecified, the container runtime will allocate a random SELinux context for each
+ * container.  May also be set in PodSecurityContext.  If set in both SecurityContext and
+ * PodSecurityContext, the value specified in SecurityContext takes precedence.
+ * Note that this field cannot be set when spec.os.name is windows.
+ *
+ * @schema ClusterSpecSecurityContextSeLinuxOptions
+ */
+export interface ClusterSpecSecurityContextSeLinuxOptions {
+  /**
+   * Level is SELinux level label that applies to the container.
+   *
+   * @schema ClusterSpecSecurityContextSeLinuxOptions#level
+   */
+  readonly level?: string;
+
+  /**
+   * Role is a SELinux role label that applies to the container.
+   *
+   * @schema ClusterSpecSecurityContextSeLinuxOptions#role
+   */
+  readonly role?: string;
+
+  /**
+   * Type is a SELinux type label that applies to the container.
+   *
+   * @schema ClusterSpecSecurityContextSeLinuxOptions#type
+   */
+  readonly type?: string;
+
+  /**
+   * User is a SELinux user label that applies to the container.
+   *
+   * @schema ClusterSpecSecurityContextSeLinuxOptions#user
+   */
+  readonly user?: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecSecurityContextSeLinuxOptions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecSecurityContextSeLinuxOptions(obj: ClusterSpecSecurityContextSeLinuxOptions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'level': obj.level,
+    'role': obj.role,
+    'type': obj.type,
+    'user': obj.user,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The seccomp options to use by this container. If seccomp options are
+ * provided at both the pod & container level, the container options
+ * override the pod options.
+ * Note that this field cannot be set when spec.os.name is windows.
+ *
+ * @schema ClusterSpecSecurityContextSeccompProfile
+ */
+export interface ClusterSpecSecurityContextSeccompProfile {
+  /**
+   * localhostProfile indicates a profile defined in a file on the node should be used.
+   * The profile must be preconfigured on the node to work.
+   * Must be a descending path, relative to the kubelet's configured seccomp profile location.
+   * Must be set if type is "Localhost". Must NOT be set for any other type.
+   *
+   * @schema ClusterSpecSecurityContextSeccompProfile#localhostProfile
+   */
+  readonly localhostProfile?: string;
+
+  /**
+   * type indicates which kind of seccomp profile will be applied.
+   * Valid options are:
+   *
+   * Localhost - a profile defined in a file on the node should be used.
+   * RuntimeDefault - the container runtime default profile should be used.
+   * Unconfined - no profile should be applied.
+   *
+   * @schema ClusterSpecSecurityContextSeccompProfile#type
+   */
+  readonly type: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecSecurityContextSeccompProfile' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecSecurityContextSeccompProfile(obj: ClusterSpecSecurityContextSeccompProfile | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'localhostProfile': obj.localhostProfile,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The Windows specific settings applied to all containers.
+ * If unspecified, the options from the PodSecurityContext will be used.
+ * If set in both SecurityContext and PodSecurityContext, the value specified in SecurityContext takes precedence.
+ * Note that this field cannot be set when spec.os.name is linux.
+ *
+ * @schema ClusterSpecSecurityContextWindowsOptions
+ */
+export interface ClusterSpecSecurityContextWindowsOptions {
+  /**
+   * GMSACredentialSpec is where the GMSA admission webhook
+   * (https://github.com/kubernetes-sigs/windows-gmsa) inlines the contents of the
+   * GMSA credential spec named by the GMSACredentialSpecName field.
+   *
+   * @schema ClusterSpecSecurityContextWindowsOptions#gmsaCredentialSpec
+   */
+  readonly gmsaCredentialSpec?: string;
+
+  /**
+   * GMSACredentialSpecName is the name of the GMSA credential spec to use.
+   *
+   * @schema ClusterSpecSecurityContextWindowsOptions#gmsaCredentialSpecName
+   */
+  readonly gmsaCredentialSpecName?: string;
+
+  /**
+   * HostProcess determines if a container should be run as a 'Host Process' container.
+   * All of a Pod's containers must have the same effective HostProcess value
+   * (it is not allowed to have a mix of HostProcess containers and non-HostProcess containers).
+   * In addition, if HostProcess is true then HostNetwork must also be set to true.
+   *
+   * @schema ClusterSpecSecurityContextWindowsOptions#hostProcess
+   */
+  readonly hostProcess?: boolean;
+
+  /**
+   * The UserName in Windows to run the entrypoint of the container process.
+   * Defaults to the user specified in image metadata if unspecified.
+   * May also be set in PodSecurityContext. If set in both SecurityContext and
+   * PodSecurityContext, the value specified in SecurityContext takes precedence.
+   *
+   * @default the user specified in image metadata if unspecified.
+   * @schema ClusterSpecSecurityContextWindowsOptions#runAsUserName
+   */
+  readonly runAsUserName?: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecSecurityContextWindowsOptions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecSecurityContextWindowsOptions(obj: ClusterSpecSecurityContextWindowsOptions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'gmsaCredentialSpec': obj.gmsaCredentialSpec,
+    'gmsaCredentialSpecName': obj.gmsaCredentialSpecName,
+    'hostProcess': obj.hostProcess,
+    'runAsUserName': obj.runAsUserName,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * Metadata are the metadata to be used for the generated
  * service account
  *
@@ -5494,8 +6794,8 @@ export interface ClusterSpecStoragePvcTemplate {
    * * An existing PVC (PersistentVolumeClaim)
    * If the provisioner or an external controller can support the specified data source,
    * it will create a new volume based on the contents of the specified data source.
-   * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-   * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+   * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+   * copied to dataSource when dataSourceRef.namespace is not specified.
    * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
    *
    * @schema ClusterSpecStoragePvcTemplate#dataSource
@@ -5524,7 +6824,6 @@ export interface ClusterSpecStoragePvcTemplate {
    * specified.
    * * While dataSource only allows local objects, dataSourceRef allows objects
    * in any namespaces.
-   * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
    * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
    *
    * @schema ClusterSpecStoragePvcTemplate#dataSourceRef
@@ -5533,7 +6832,7 @@ export interface ClusterSpecStoragePvcTemplate {
 
   /**
    * resources represents the minimum resources the volume should have.
-   * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+   * Users are allowed to specify resource requirements
    * that are lower than previous value but must still be higher than capacity recorded in the
    * status field of the claim.
    * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -5754,8 +7053,8 @@ export interface ClusterSpecWalStoragePvcTemplate {
    * * An existing PVC (PersistentVolumeClaim)
    * If the provisioner or an external controller can support the specified data source,
    * it will create a new volume based on the contents of the specified data source.
-   * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-   * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+   * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+   * copied to dataSource when dataSourceRef.namespace is not specified.
    * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
    *
    * @schema ClusterSpecWalStoragePvcTemplate#dataSource
@@ -5784,7 +7083,6 @@ export interface ClusterSpecWalStoragePvcTemplate {
    * specified.
    * * While dataSource only allows local objects, dataSourceRef allows objects
    * in any namespaces.
-   * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
    * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
    *
    * @schema ClusterSpecWalStoragePvcTemplate#dataSourceRef
@@ -5793,7 +7091,7 @@ export interface ClusterSpecWalStoragePvcTemplate {
 
   /**
    * resources represents the minimum resources the volume should have.
-   * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+   * Users are allowed to specify resource requirements
    * that are lower than previous value but must still be higher than capacity recorded in the
    * status field of the claim.
    * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -6254,6 +7552,14 @@ export interface ClusterSpecBackupBarmanObjectStoreAzureCredentials {
    * @schema ClusterSpecBackupBarmanObjectStoreAzureCredentials#storageSasToken
    */
   readonly storageSasToken?: ClusterSpecBackupBarmanObjectStoreAzureCredentialsStorageSasToken;
+
+  /**
+   * Use the default Azure authentication flow, which includes DefaultAzureCredential.
+   * This allows authentication using environment variables and managed identities.
+   *
+   * @schema ClusterSpecBackupBarmanObjectStoreAzureCredentials#useDefaultAzureCredentials
+   */
+  readonly useDefaultAzureCredentials?: boolean;
 }
 
 /**
@@ -6268,6 +7574,7 @@ export function toJson_ClusterSpecBackupBarmanObjectStoreAzureCredentials(obj: C
     'storageAccount': toJson_ClusterSpecBackupBarmanObjectStoreAzureCredentialsStorageAccount(obj.storageAccount),
     'storageKey': toJson_ClusterSpecBackupBarmanObjectStoreAzureCredentialsStorageKey(obj.storageKey),
     'storageSasToken': toJson_ClusterSpecBackupBarmanObjectStoreAzureCredentialsStorageSasToken(obj.storageSasToken),
+    'useDefaultAzureCredentials': obj.useDefaultAzureCredentials,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -6306,7 +7613,7 @@ export interface ClusterSpecBackupBarmanObjectStoreData {
   /**
    * Compress a backup file (a tar file per tablespace) while streaming it
    * to the object store. Available options are empty string (no
-   * compression, default), `gzip`, `bzip2`, and `snappy`.
+   * compression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.
    *
    * @schema ClusterSpecBackupBarmanObjectStoreData#compression
    */
@@ -6340,6 +7647,26 @@ export interface ClusterSpecBackupBarmanObjectStoreData {
    * @schema ClusterSpecBackupBarmanObjectStoreData#jobs
    */
   readonly jobs?: number;
+
+  /**
+   * Additional arguments that can be appended to the 'barman-cloud-restore'
+   * command-line invocation. These arguments provide flexibility to customize
+   * the data restore process further, according to specific requirements or
+   * configurations.
+   *
+   * Example:
+   * In a scenario where specialized restore options are required, such as setting
+   * a specific read timeout or defining custom behavior, users can use this field
+   * to specify additional command arguments.
+   *
+   * Note:
+   * It's essential to ensure that the provided arguments are valid and supported
+   * by the 'barman-cloud-restore' command, to avoid potential errors or unintended
+   * behavior during execution.
+   *
+   * @schema ClusterSpecBackupBarmanObjectStoreData#restoreAdditionalCommandArgs
+   */
+  readonly restoreAdditionalCommandArgs?: string[];
 }
 
 /**
@@ -6354,6 +7681,7 @@ export function toJson_ClusterSpecBackupBarmanObjectStoreData(obj: ClusterSpecBa
     'encryption': obj.encryption,
     'immediateCheckpoint': obj.immediateCheckpoint,
     'jobs': obj.jobs,
+    'restoreAdditionalCommandArgs': obj.restoreAdditionalCommandArgs?.map(y => y),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -6436,6 +7764,22 @@ export function toJson_ClusterSpecBackupBarmanObjectStoreGoogleCredentials(obj: 
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),
+ * `path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).
+ * Requires s3Credentials and Barman 3.18 or later.
+ *
+ * @schema ClusterSpecBackupBarmanObjectStoreS3AddressingStyle
+ */
+export enum ClusterSpecBackupBarmanObjectStoreS3AddressingStyle {
+  /** auto */
+  AUTO = "auto",
+  /** virtual */
+  VIRTUAL = "virtual",
+  /** path */
+  PATH = "path",
+}
+
+/**
  * The credentials to use to upload data to S3
  *
  * @schema ClusterSpecBackupBarmanObjectStoreS3Credentials
@@ -6475,6 +7819,19 @@ export interface ClusterSpecBackupBarmanObjectStoreS3Credentials {
    * @schema ClusterSpecBackupBarmanObjectStoreS3Credentials#sessionToken
    */
   readonly sessionToken?: ClusterSpecBackupBarmanObjectStoreS3CredentialsSessionToken;
+
+  /**
+   * Reference to the secret holding the key for Server-Side Encryption with
+   * Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+   * barman-cloud uses it to encrypt the objects it uploads and to read them
+   * back. Meant for S3-compatible providers that only support SSE-C
+   * (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+   * Works with any authentication method. Changing the key makes the
+   * existing objects unreadable: use a new `destinationPath` or `serverName`.
+   *
+   * @schema ClusterSpecBackupBarmanObjectStoreS3Credentials#sseCustomerKey
+   */
+  readonly sseCustomerKey?: ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey;
 }
 
 /**
@@ -6489,6 +7846,7 @@ export function toJson_ClusterSpecBackupBarmanObjectStoreS3Credentials(obj: Clus
     'region': toJson_ClusterSpecBackupBarmanObjectStoreS3CredentialsRegion(obj.region),
     'secretAccessKey': toJson_ClusterSpecBackupBarmanObjectStoreS3CredentialsSecretAccessKey(obj.secretAccessKey),
     'sessionToken': toJson_ClusterSpecBackupBarmanObjectStoreS3CredentialsSessionToken(obj.sessionToken),
+    'sseCustomerKey': toJson_ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey(obj.sseCustomerKey),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -6668,24 +8026,67 @@ export interface ClusterSpecBootstrapInitdbImport {
   readonly databases: string[];
 
   /**
-   * List of custom options to pass to the `pg_dump` command. IMPORTANT:
-   * Use these options with caution and at your own risk, as the operator
-   * does not validate their content. Be aware that certain options may
-   * conflict with the operator's intended functionality or design.
+   * List of custom options to pass to the `pg_dump` command.
+   *
+   * IMPORTANT: Use with caution. The operator does not validate these options,
+   * and certain flags may interfere with its intended functionality or design.
+   * You are responsible for ensuring that the provided options are compatible
+   * with your environment and desired behavior.
    *
    * @schema ClusterSpecBootstrapInitdbImport#pgDumpExtraOptions
    */
   readonly pgDumpExtraOptions?: string[];
 
   /**
-   * List of custom options to pass to the `pg_restore` command. IMPORTANT:
-   * Use these options with caution and at your own risk, as the operator
-   * does not validate their content. Be aware that certain options may
-   * conflict with the operator's intended functionality or design.
+   * Custom options to pass to the `pg_restore` command during the `data`
+   * section. This setting overrides the generic `pgRestoreExtraOptions` value.
+   *
+   * IMPORTANT: Use with caution. The operator does not validate these options,
+   * and certain flags may interfere with its intended functionality or design.
+   * You are responsible for ensuring that the provided options are compatible
+   * with your environment and desired behavior.
+   *
+   * @schema ClusterSpecBootstrapInitdbImport#pgRestoreDataOptions
+   */
+  readonly pgRestoreDataOptions?: string[];
+
+  /**
+   * List of custom options to pass to the `pg_restore` command.
+   *
+   * IMPORTANT: Use with caution. The operator does not validate these options,
+   * and certain flags may interfere with its intended functionality or design.
+   * You are responsible for ensuring that the provided options are compatible
+   * with your environment and desired behavior.
    *
    * @schema ClusterSpecBootstrapInitdbImport#pgRestoreExtraOptions
    */
   readonly pgRestoreExtraOptions?: string[];
+
+  /**
+   * Custom options to pass to the `pg_restore` command during the `post-data`
+   * section. This setting overrides the generic `pgRestoreExtraOptions` value.
+   *
+   * IMPORTANT: Use with caution. The operator does not validate these options,
+   * and certain flags may interfere with its intended functionality or design.
+   * You are responsible for ensuring that the provided options are compatible
+   * with your environment and desired behavior.
+   *
+   * @schema ClusterSpecBootstrapInitdbImport#pgRestorePostdataOptions
+   */
+  readonly pgRestorePostdataOptions?: string[];
+
+  /**
+   * Custom options to pass to the `pg_restore` command during the `pre-data`
+   * section. This setting overrides the generic `pgRestoreExtraOptions` value.
+   *
+   * IMPORTANT: Use with caution. The operator does not validate these options,
+   * and certain flags may interfere with its intended functionality or design.
+   * You are responsible for ensuring that the provided options are compatible
+   * with your environment and desired behavior.
+   *
+   * @schema ClusterSpecBootstrapInitdbImport#pgRestorePredataOptions
+   */
+  readonly pgRestorePredataOptions?: string[];
 
   /**
    * List of SQL queries to be executed as a superuser in the application
@@ -6735,7 +8136,10 @@ export function toJson_ClusterSpecBootstrapInitdbImport(obj: ClusterSpecBootstra
   const result = {
     'databases': obj.databases?.map(y => y),
     'pgDumpExtraOptions': obj.pgDumpExtraOptions?.map(y => y),
+    'pgRestoreDataOptions': obj.pgRestoreDataOptions?.map(y => y),
     'pgRestoreExtraOptions': obj.pgRestoreExtraOptions?.map(y => y),
+    'pgRestorePostdataOptions': obj.pgRestorePostdataOptions?.map(y => y),
+    'pgRestorePredataOptions': obj.pgRestorePredataOptions?.map(y => y),
     'postImportApplicationSQL': obj.postImportApplicationSql?.map(y => y),
     'roles': obj.roles?.map(y => y),
     'schemaOnly': obj.schemaOnly,
@@ -6934,6 +8338,45 @@ export function toJson_ClusterSpecBootstrapPgBasebackupSecret(obj: ClusterSpecBo
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * TablespaceMappingEntry maps a tablespace managed by CloudNativePG to the
+ * location of the same tablespace in the source instance of a `pg_basebackup`
+ * bootstrap.
+ *
+ * @schema ClusterSpecBootstrapPgBasebackupTablespaceMapping
+ */
+export interface ClusterSpecBootstrapPgBasebackupTablespaceMapping {
+  /**
+   * Name of the tablespace, as declared in `spec.tablespaces`.
+   *
+   * @schema ClusterSpecBootstrapPgBasebackupTablespaceMapping#name
+   */
+  readonly name: string;
+
+  /**
+   * Absolute path of the tablespace in the source instance. It must not
+   * contain the `=` or `\` characters and must be unique among the entries.
+   *
+   * @schema ClusterSpecBootstrapPgBasebackupTablespaceMapping#sourceLocation
+   */
+  readonly sourceLocation: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecBootstrapPgBasebackupTablespaceMapping' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecBootstrapPgBasebackupTablespaceMapping(obj: ClusterSpecBootstrapPgBasebackupTablespaceMapping | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'sourceLocation': obj.sourceLocation,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * The backup object containing the physical base backup from which to
  * initiate the recovery procedure.
  * Mutually exclusive with `source` and `volumeSnapshots`.
@@ -7032,7 +8475,8 @@ export interface ClusterSpecBootstrapRecoveryRecoveryTarget {
   readonly targetTli?: string;
 
   /**
-   * The target time as a timestamp in the RFC3339 standard
+   * The target time as a timestamp in RFC3339 format or PostgreSQL timestamp format.
+   * Timestamps without an explicit timezone are interpreted as UTC.
    *
    * @schema ClusterSpecBootstrapRecoveryRecoveryTarget#targetTime
    */
@@ -7155,7 +8599,8 @@ export function toJson_ClusterSpecBootstrapRecoveryVolumeSnapshots(obj: ClusterS
  */
 export interface ClusterSpecEnvValueFromConfigMapKeyRef {
   /**
-   * The key to select.
+   * The key to select from the ConfigMap's Data field.
+   * Keys in the BinaryData field are not currently propagated to container env vars.
    *
    * @schema ClusterSpecEnvValueFromConfigMapKeyRef#key
    */
@@ -7411,8 +8856,8 @@ export interface ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpec {
    * * An existing PVC (PersistentVolumeClaim)
    * If the provisioner or an external controller can support the specified data source,
    * it will create a new volume based on the contents of the specified data source.
-   * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-   * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+   * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+   * copied to dataSource when dataSourceRef.namespace is not specified.
    * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
    *
    * @schema ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpec#dataSource
@@ -7441,7 +8886,6 @@ export interface ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpec {
    * specified.
    * * While dataSource only allows local objects, dataSourceRef allows objects
    * in any namespaces.
-   * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
    * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
    *
    * @schema ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpec#dataSourceRef
@@ -7450,7 +8894,7 @@ export interface ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpec {
 
   /**
    * resources represents the minimum resources the volume should have.
-   * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+   * Users are allowed to specify resource requirements
    * that are lower than previous value but must still be higher than capacity recorded in the
    * status field of the claim.
    * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -7570,6 +9014,14 @@ export interface ClusterSpecExternalClustersBarmanObjectStoreAzureCredentials {
    * @schema ClusterSpecExternalClustersBarmanObjectStoreAzureCredentials#storageSasToken
    */
   readonly storageSasToken?: ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageSasToken;
+
+  /**
+   * Use the default Azure authentication flow, which includes DefaultAzureCredential.
+   * This allows authentication using environment variables and managed identities.
+   *
+   * @schema ClusterSpecExternalClustersBarmanObjectStoreAzureCredentials#useDefaultAzureCredentials
+   */
+  readonly useDefaultAzureCredentials?: boolean;
 }
 
 /**
@@ -7584,6 +9036,7 @@ export function toJson_ClusterSpecExternalClustersBarmanObjectStoreAzureCredenti
     'storageAccount': toJson_ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageAccount(obj.storageAccount),
     'storageKey': toJson_ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageKey(obj.storageKey),
     'storageSasToken': toJson_ClusterSpecExternalClustersBarmanObjectStoreAzureCredentialsStorageSasToken(obj.storageSasToken),
+    'useDefaultAzureCredentials': obj.useDefaultAzureCredentials,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -7622,7 +9075,7 @@ export interface ClusterSpecExternalClustersBarmanObjectStoreData {
   /**
    * Compress a backup file (a tar file per tablespace) while streaming it
    * to the object store. Available options are empty string (no
-   * compression, default), `gzip`, `bzip2`, and `snappy`.
+   * compression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.
    *
    * @schema ClusterSpecExternalClustersBarmanObjectStoreData#compression
    */
@@ -7656,6 +9109,26 @@ export interface ClusterSpecExternalClustersBarmanObjectStoreData {
    * @schema ClusterSpecExternalClustersBarmanObjectStoreData#jobs
    */
   readonly jobs?: number;
+
+  /**
+   * Additional arguments that can be appended to the 'barman-cloud-restore'
+   * command-line invocation. These arguments provide flexibility to customize
+   * the data restore process further, according to specific requirements or
+   * configurations.
+   *
+   * Example:
+   * In a scenario where specialized restore options are required, such as setting
+   * a specific read timeout or defining custom behavior, users can use this field
+   * to specify additional command arguments.
+   *
+   * Note:
+   * It's essential to ensure that the provided arguments are valid and supported
+   * by the 'barman-cloud-restore' command, to avoid potential errors or unintended
+   * behavior during execution.
+   *
+   * @schema ClusterSpecExternalClustersBarmanObjectStoreData#restoreAdditionalCommandArgs
+   */
+  readonly restoreAdditionalCommandArgs?: string[];
 }
 
 /**
@@ -7670,6 +9143,7 @@ export function toJson_ClusterSpecExternalClustersBarmanObjectStoreData(obj: Clu
     'encryption': obj.encryption,
     'immediateCheckpoint': obj.immediateCheckpoint,
     'jobs': obj.jobs,
+    'restoreAdditionalCommandArgs': obj.restoreAdditionalCommandArgs?.map(y => y),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -7752,6 +9226,22 @@ export function toJson_ClusterSpecExternalClustersBarmanObjectStoreGoogleCredent
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),
+ * `path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).
+ * Requires s3Credentials and Barman 3.18 or later.
+ *
+ * @schema ClusterSpecExternalClustersBarmanObjectStoreS3AddressingStyle
+ */
+export enum ClusterSpecExternalClustersBarmanObjectStoreS3AddressingStyle {
+  /** auto */
+  AUTO = "auto",
+  /** virtual */
+  VIRTUAL = "virtual",
+  /** path */
+  PATH = "path",
+}
+
+/**
  * The credentials to use to upload data to S3
  *
  * @schema ClusterSpecExternalClustersBarmanObjectStoreS3Credentials
@@ -7791,6 +9281,19 @@ export interface ClusterSpecExternalClustersBarmanObjectStoreS3Credentials {
    * @schema ClusterSpecExternalClustersBarmanObjectStoreS3Credentials#sessionToken
    */
   readonly sessionToken?: ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSessionToken;
+
+  /**
+   * Reference to the secret holding the key for Server-Side Encryption with
+   * Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+   * barman-cloud uses it to encrypt the objects it uploads and to read them
+   * back. Meant for S3-compatible providers that only support SSE-C
+   * (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+   * Works with any authentication method. Changing the key makes the
+   * existing objects unreadable: use a new `destinationPath` or `serverName`.
+   *
+   * @schema ClusterSpecExternalClustersBarmanObjectStoreS3Credentials#sseCustomerKey
+   */
+  readonly sseCustomerKey?: ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey;
 }
 
 /**
@@ -7805,6 +9308,7 @@ export function toJson_ClusterSpecExternalClustersBarmanObjectStoreS3Credentials
     'region': toJson_ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsRegion(obj.region),
     'secretAccessKey': toJson_ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSecretAccessKey(obj.secretAccessKey),
     'sessionToken': toJson_ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSessionToken(obj.sessionToken),
+    'sseCustomerKey': toJson_ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey(obj.sseCustomerKey),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -7920,8 +9424,10 @@ export enum ClusterSpecManagedRolesEnsure {
 }
 
 /**
- * Secret containing the password of the role (if present)
- * If null, the password will be ignored unless DisablePassword is set
+ * Secret containing the password of the role (if present).
+ * If null, the password will be ignored unless DisablePassword is set.
+ * When set, the secret must follow the `kubernetes.io/basic-auth` format
+ * and contain both a `username` and a `password` field.
  *
  * @schema ClusterSpecManagedRolesPasswordSecret
  */
@@ -8080,7 +9586,101 @@ export enum ClusterSpecMonitoringPodMonitorRelabelingsAction {
 }
 
 /**
- * The image containing the extension, required
+ * A label selector requirement is a selector that contains values, a key, and an operator that
+ * relates the key and values.
+ *
+ * @schema ClusterSpecPodSelectorRefsSelectorMatchExpressions
+ */
+export interface ClusterSpecPodSelectorRefsSelectorMatchExpressions {
+  /**
+   * key is the label key that the selector applies to.
+   *
+   * @schema ClusterSpecPodSelectorRefsSelectorMatchExpressions#key
+   */
+  readonly key: string;
+
+  /**
+   * operator represents a key's relationship to a set of values.
+   * Valid operators are In, NotIn, Exists and DoesNotExist.
+   *
+   * @schema ClusterSpecPodSelectorRefsSelectorMatchExpressions#operator
+   */
+  readonly operator: string;
+
+  /**
+   * values is an array of string values. If the operator is In or NotIn,
+   * the values array must be non-empty. If the operator is Exists or DoesNotExist,
+   * the values array must be empty. This array is replaced during a strategic
+   * merge patch.
+   *
+   * @schema ClusterSpecPodSelectorRefsSelectorMatchExpressions#values
+   */
+  readonly values?: string[];
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPodSelectorRefsSelectorMatchExpressions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPodSelectorRefsSelectorMatchExpressions(obj: ClusterSpecPodSelectorRefsSelectorMatchExpressions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'key': obj.key,
+    'operator': obj.operator,
+    'values': obj.values?.map(y => y),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ExtensionEnvVar defines an environment variable for a specific extension
+ * image volume.
+ *
+ * @schema ClusterSpecPostgresqlExtensionsEnv
+ */
+export interface ClusterSpecPostgresqlExtensionsEnv {
+  /**
+   * Name of the environment variable to be injected into the
+   * PostgreSQL process.
+   *
+   * @schema ClusterSpecPostgresqlExtensionsEnv#name
+   */
+  readonly name: string;
+
+  /**
+   * Value of the environment variable. CloudNativePG performs a direct
+   * replacement of this value, with support for placeholder expansion.
+   * The ${`image_root`} placeholder resolves to the absolute mount path
+   * of the extension's volume (e.g., `/extensions/my-extension`). This
+   * is particularly useful for allowing applications or libraries to
+   * locate specific directories within the mounted image.
+   * Unrecognized placeholders are rejected. To include a literal ${...}
+   * in the value, escape it as $${...}.
+   *
+   * @schema ClusterSpecPostgresqlExtensionsEnv#value
+   */
+  readonly value: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecPostgresqlExtensionsEnv' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecPostgresqlExtensionsEnv(obj: ClusterSpecPostgresqlExtensionsEnv | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'value': obj.value,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The image containing the extension.
  *
  * @schema ClusterSpecPostgresqlExtensionsImage
  */
@@ -8267,11 +9867,13 @@ export enum ClusterSpecPostgresqlSynchronousMethod {
 }
 
 /**
- * Configure the feature that extends the liveness probe for a primary
- * instance. In addition to the basic checks, this verifies whether the
- * primary is isolated from the Kubernetes API server and from its
- * replicas, ensuring that it can be safely shut down if network
- * partition or API unavailability is detected. Enabled by default.
+ * Configure the primary isolation check, which stops a primary whose
+ * primary lease has gone past its renew deadline without a successful
+ * renewal, when at least one other instance is unreachable or names a
+ * different target primary, so that it stops accepting writes it can no
+ * longer safely serve. Its reaction time is set by the `primaryLease`
+ * timings and by `requestTimeout`, not by the liveness probe settings this
+ * stanza lives under. Enabled by default.
  *
  * @schema ClusterSpecProbesLivenessIsolationCheck
  */
@@ -8284,7 +9886,9 @@ export interface ClusterSpecProbesLivenessIsolationCheck {
   readonly connectionTimeout?: number;
 
   /**
-   * Whether primary isolation checking is enabled for the liveness probe
+   * Whether primary isolation checking is enabled. When disabled, an
+   * isolated primary is not stopped, but a primary that reaches a peer
+   * reporting a different target primary still is.
    *
    * @schema ClusterSpecProbesLivenessIsolationCheck#enabled
    */
@@ -8436,6 +10040,15 @@ export interface ClusterSpecProjectedVolumeTemplateSourcesClusterTrustBundle {
    * @schema ClusterSpecProjectedVolumeTemplateSourcesClusterTrustBundle#signerName
    */
   readonly signerName?: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema ClusterSpecProjectedVolumeTemplateSourcesClusterTrustBundle#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -8450,6 +10063,7 @@ export function toJson_ClusterSpecProjectedVolumeTemplateSourcesClusterTrustBund
     'optional': obj.optional,
     'path': obj.path,
     'signerName': obj.signerName,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -8657,6 +10271,34 @@ export interface ClusterSpecProjectedVolumeTemplateSourcesPodCertificate {
    * @schema ClusterSpecProjectedVolumeTemplateSourcesPodCertificate#signerName
    */
   readonly signerName: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema ClusterSpecProjectedVolumeTemplateSourcesPodCertificate#user
+   */
+  readonly user?: number;
+
+  /**
+   * userAnnotations allow pod authors to pass additional information to
+   * the signer implementation.  Kubernetes does not restrict or validate this
+   * metadata in any way.
+   *
+   * These values are copied verbatim into the `spec.unverifiedUserAnnotations` field of
+   * the PodCertificateRequest objects that Kubelet creates.
+   *
+   * Entries are subject to the same validation as object metadata annotations,
+   * with the addition that all keys must be domain-prefixed. No restrictions
+   * are placed on values, except an overall size limitation on the entire field.
+   *
+   * Signers should document the keys and values they support. Signers should
+   * deny requests that contain keys they do not recognize.
+   *
+   * @schema ClusterSpecProjectedVolumeTemplateSourcesPodCertificate#userAnnotations
+   */
+  readonly userAnnotations?: { [key: string]: string };
 }
 
 /**
@@ -8672,6 +10314,8 @@ export function toJson_ClusterSpecProjectedVolumeTemplateSourcesPodCertificate(o
     'keyType': obj.keyType,
     'maxExpirationSeconds': obj.maxExpirationSeconds,
     'signerName': obj.signerName,
+    'user': obj.user,
+    'userAnnotations': ((obj.userAnnotations) === undefined) ? undefined : (Object.entries(obj.userAnnotations).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {})),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -8768,6 +10412,15 @@ export interface ClusterSpecProjectedVolumeTemplateSourcesServiceAccountToken {
    * @schema ClusterSpecProjectedVolumeTemplateSourcesServiceAccountToken#path
    */
   readonly path: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema ClusterSpecProjectedVolumeTemplateSourcesServiceAccountToken#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -8780,6 +10433,7 @@ export function toJson_ClusterSpecProjectedVolumeTemplateSourcesServiceAccountTo
     'audience': obj.audience,
     'expirationSeconds': obj.expirationSeconds,
     'path': obj.path,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -8792,8 +10446,8 @@ export function toJson_ClusterSpecProjectedVolumeTemplateSourcesServiceAccountTo
  * * An existing PVC (PersistentVolumeClaim)
  * If the provisioner or an external controller can support the specified data source,
  * it will create a new volume based on the contents of the specified data source.
- * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
- * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+ * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+ * copied to dataSource when dataSourceRef.namespace is not specified.
  * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
  *
  * @schema ClusterSpecStoragePvcTemplateDataSource
@@ -8861,7 +10515,6 @@ export function toJson_ClusterSpecStoragePvcTemplateDataSource(obj: ClusterSpecS
  * specified.
  * * While dataSource only allows local objects, dataSourceRef allows objects
  * in any namespaces.
- * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
  * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
  *
  * @schema ClusterSpecStoragePvcTemplateDataSourceRef
@@ -8919,7 +10572,7 @@ export function toJson_ClusterSpecStoragePvcTemplateDataSourceRef(obj: ClusterSp
 
 /**
  * resources represents the minimum resources the volume should have.
- * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+ * Users are allowed to specify resource requirements
  * that are lower than previous value but must still be higher than capacity recorded in the
  * status field of the claim.
  * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -9019,8 +10672,8 @@ export interface ClusterSpecTablespacesStoragePvcTemplate {
    * * An existing PVC (PersistentVolumeClaim)
    * If the provisioner or an external controller can support the specified data source,
    * it will create a new volume based on the contents of the specified data source.
-   * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-   * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+   * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+   * copied to dataSource when dataSourceRef.namespace is not specified.
    * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
    *
    * @schema ClusterSpecTablespacesStoragePvcTemplate#dataSource
@@ -9049,7 +10702,6 @@ export interface ClusterSpecTablespacesStoragePvcTemplate {
    * specified.
    * * While dataSource only allows local objects, dataSourceRef allows objects
    * in any namespaces.
-   * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
    * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
    *
    * @schema ClusterSpecTablespacesStoragePvcTemplate#dataSourceRef
@@ -9058,7 +10710,7 @@ export interface ClusterSpecTablespacesStoragePvcTemplate {
 
   /**
    * resources represents the minimum resources the volume should have.
-   * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+   * Users are allowed to specify resource requirements
    * that are lower than previous value but must still be higher than capacity recorded in the
    * status field of the claim.
    * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -9191,8 +10843,8 @@ export function toJson_ClusterSpecTopologySpreadConstraintsLabelSelectorMatchExp
  * * An existing PVC (PersistentVolumeClaim)
  * If the provisioner or an external controller can support the specified data source,
  * it will create a new volume based on the contents of the specified data source.
- * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
- * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+ * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+ * copied to dataSource when dataSourceRef.namespace is not specified.
  * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
  *
  * @schema ClusterSpecWalStoragePvcTemplateDataSource
@@ -9260,7 +10912,6 @@ export function toJson_ClusterSpecWalStoragePvcTemplateDataSource(obj: ClusterSp
  * specified.
  * * While dataSource only allows local objects, dataSourceRef allows objects
  * in any namespaces.
- * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
  * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
  *
  * @schema ClusterSpecWalStoragePvcTemplateDataSourceRef
@@ -9318,7 +10969,7 @@ export function toJson_ClusterSpecWalStoragePvcTemplateDataSourceRef(obj: Cluste
 
 /**
  * resources represents the minimum resources the volume should have.
- * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+ * Users are allowed to specify resource requirements
  * that are lower than previous value but must still be higher than capacity recorded in the
  * status field of the claim.
  * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -9971,7 +11622,7 @@ export function toJson_ClusterSpecBackupBarmanObjectStoreAzureCredentialsStorage
 /**
  * Compress a backup file (a tar file per tablespace) while streaming it
  * to the object store. Available options are empty string (no
- * compression, default), `gzip`, `bzip2`, and `snappy`.
+ * compression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.
  *
  * @schema ClusterSpecBackupBarmanObjectStoreDataCompression
  */
@@ -9980,8 +11631,12 @@ export enum ClusterSpecBackupBarmanObjectStoreDataCompression {
   BZIP2 = "bzip2",
   /** gzip */
   GZIP = "gzip",
+  /** lz4 */
+  LZ4 = "lz4",
   /** snappy */
   SNAPPY = "snappy",
+  /** zstd */
+  ZSTD = "zstd",
 }
 
 /**
@@ -10169,6 +11824,48 @@ export interface ClusterSpecBackupBarmanObjectStoreS3CredentialsSessionToken {
  */
 /* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 export function toJson_ClusterSpecBackupBarmanObjectStoreS3CredentialsSessionToken(obj: ClusterSpecBackupBarmanObjectStoreS3CredentialsSessionToken | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'key': obj.key,
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Reference to the secret holding the key for Server-Side Encryption with
+ * Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+ * barman-cloud uses it to encrypt the objects it uploads and to read them
+ * back. Meant for S3-compatible providers that only support SSE-C
+ * (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+ * Works with any authentication method. Changing the key makes the
+ * existing objects unreadable: use a new `destinationPath` or `serverName`.
+ *
+ * @schema ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey
+ */
+export interface ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey {
+  /**
+   * The key to select
+   *
+   * @schema ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey#key
+   */
+  readonly key: string;
+
+  /**
+   * Name of the referent.
+   *
+   * @schema ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey(obj: ClusterSpecBackupBarmanObjectStoreS3CredentialsSseCustomerKey | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
     'key': obj.key,
@@ -10677,8 +12374,8 @@ export class ClusterSpecEnvValueFromResourceFieldRefDivisor {
  * * An existing PVC (PersistentVolumeClaim)
  * If the provisioner or an external controller can support the specified data source,
  * it will create a new volume based on the contents of the specified data source.
- * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
- * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+ * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+ * copied to dataSource when dataSourceRef.namespace is not specified.
  * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
  *
  * @schema ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpecDataSource
@@ -10746,7 +12443,6 @@ export function toJson_ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpecDa
  * specified.
  * * While dataSource only allows local objects, dataSourceRef allows objects
  * in any namespaces.
- * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
  * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
  *
  * @schema ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpecDataSourceRef
@@ -10804,7 +12500,7 @@ export function toJson_ClusterSpecEphemeralVolumeSourceVolumeClaimTemplateSpecDa
 
 /**
  * resources represents the minimum resources the volume should have.
- * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+ * Users are allowed to specify resource requirements
  * that are lower than previous value but must still be higher than capacity recorded in the
  * status field of the claim.
  * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -11033,7 +12729,7 @@ export function toJson_ClusterSpecExternalClustersBarmanObjectStoreAzureCredenti
 /**
  * Compress a backup file (a tar file per tablespace) while streaming it
  * to the object store. Available options are empty string (no
- * compression, default), `gzip`, `bzip2`, and `snappy`.
+ * compression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.
  *
  * @schema ClusterSpecExternalClustersBarmanObjectStoreDataCompression
  */
@@ -11042,8 +12738,12 @@ export enum ClusterSpecExternalClustersBarmanObjectStoreDataCompression {
   BZIP2 = "bzip2",
   /** gzip */
   GZIP = "gzip",
+  /** lz4 */
+  LZ4 = "lz4",
   /** snappy */
   SNAPPY = "snappy",
+  /** zstd */
+  ZSTD = "zstd",
 }
 
 /**
@@ -11231,6 +12931,48 @@ export interface ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSessio
  */
 /* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 export function toJson_ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSessionToken(obj: ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSessionToken | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'key': obj.key,
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Reference to the secret holding the key for Server-Side Encryption with
+ * Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+ * barman-cloud uses it to encrypt the objects it uploads and to read them
+ * back. Meant for S3-compatible providers that only support SSE-C
+ * (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+ * Works with any authentication method. Changing the key makes the
+ * existing objects unreadable: use a new `destinationPath` or `serverName`.
+ *
+ * @schema ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey
+ */
+export interface ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey {
+  /**
+   * The key to select
+   *
+   * @schema ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey#key
+   */
+  readonly key: string;
+
+  /**
+   * Name of the referent.
+   *
+   * @schema ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey(obj: ClusterSpecExternalClustersBarmanObjectStoreS3CredentialsSseCustomerKey | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
     'key': obj.key,
@@ -11466,6 +13208,15 @@ export interface ClusterSpecProjectedVolumeTemplateSourcesConfigMapItems {
    * @schema ClusterSpecProjectedVolumeTemplateSourcesConfigMapItems#path
    */
   readonly path: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema ClusterSpecProjectedVolumeTemplateSourcesConfigMapItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -11478,6 +13229,7 @@ export function toJson_ClusterSpecProjectedVolumeTemplateSourcesConfigMapItems(o
     'key': obj.key,
     'mode': obj.mode,
     'path': obj.path,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -11523,6 +13275,15 @@ export interface ClusterSpecProjectedVolumeTemplateSourcesDownwardApiItems {
    * @schema ClusterSpecProjectedVolumeTemplateSourcesDownwardApiItems#resourceFieldRef
    */
   readonly resourceFieldRef?: ClusterSpecProjectedVolumeTemplateSourcesDownwardApiItemsResourceFieldRef;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema ClusterSpecProjectedVolumeTemplateSourcesDownwardApiItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -11536,6 +13297,7 @@ export function toJson_ClusterSpecProjectedVolumeTemplateSourcesDownwardApiItems
     'mode': obj.mode,
     'path': obj.path,
     'resourceFieldRef': toJson_ClusterSpecProjectedVolumeTemplateSourcesDownwardApiItemsResourceFieldRef(obj.resourceFieldRef),
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -11576,6 +13338,15 @@ export interface ClusterSpecProjectedVolumeTemplateSourcesSecretItems {
    * @schema ClusterSpecProjectedVolumeTemplateSourcesSecretItems#path
    */
   readonly path: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema ClusterSpecProjectedVolumeTemplateSourcesSecretItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -11588,6 +13359,7 @@ export function toJson_ClusterSpecProjectedVolumeTemplateSourcesSecretItems(obj:
     'key': obj.key,
     'mode': obj.mode,
     'path': obj.path,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -11677,8 +13449,8 @@ export function toJson_ClusterSpecStoragePvcTemplateSelectorMatchExpressions(obj
  * * An existing PVC (PersistentVolumeClaim)
  * If the provisioner or an external controller can support the specified data source,
  * it will create a new volume based on the contents of the specified data source.
- * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
- * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+ * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+ * copied to dataSource when dataSourceRef.namespace is not specified.
  * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
  *
  * @schema ClusterSpecTablespacesStoragePvcTemplateDataSource
@@ -11746,7 +13518,6 @@ export function toJson_ClusterSpecTablespacesStoragePvcTemplateDataSource(obj: C
  * specified.
  * * While dataSource only allows local objects, dataSourceRef allows objects
  * in any namespaces.
- * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
  * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
  *
  * @schema ClusterSpecTablespacesStoragePvcTemplateDataSourceRef
@@ -11804,7 +13575,7 @@ export function toJson_ClusterSpecTablespacesStoragePvcTemplateDataSourceRef(obj
 
 /**
  * resources represents the minimum resources the volume should have.
- * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+ * Users are allowed to specify resource requirements
  * that are lower than previous value but must still be higher than capacity recorded in the
  * status field of the claim.
  * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -13684,6 +15455,14 @@ export function toJson_ClusterImageCatalogProps(obj: ClusterImageCatalogProps | 
  */
 export interface ClusterImageCatalogSpec {
   /**
+   * ComponentImages is a list of named images for components other than PostgreSQL
+   * (e.g. pgbouncer). Keys must be unique within a catalog.
+   *
+   * @schema ClusterImageCatalogSpec#componentImages
+   */
+  readonly componentImages?: ClusterImageCatalogSpecComponentImages[];
+
+  /**
    * List of CatalogImages available in the catalog
    *
    * @schema ClusterImageCatalogSpec#images
@@ -13698,7 +15477,44 @@ export interface ClusterImageCatalogSpec {
 export function toJson_ClusterImageCatalogSpec(obj: ClusterImageCatalogSpec | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'componentImages': obj.componentImages?.map(y => toJson_ClusterImageCatalogSpecComponentImages(y)),
     'images': obj.images?.map(y => toJson_ClusterImageCatalogSpecImages(y)),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * CatalogComponentImage is a named image entry for a non-PostgreSQL component.
+ *
+ * @schema ClusterImageCatalogSpecComponentImages
+ */
+export interface ClusterImageCatalogSpecComponentImages {
+  /**
+   * Image is the container image reference.
+   *
+   * @schema ClusterImageCatalogSpecComponentImages#image
+   */
+  readonly image: string;
+
+  /**
+   * Key is the unique identifier for this image within the catalog.
+   *
+   * @schema ClusterImageCatalogSpecComponentImages#key
+   */
+  readonly key: string;
+}
+
+/**
+ * Converts an object of type 'ClusterImageCatalogSpecComponentImages' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterImageCatalogSpecComponentImages(obj: ClusterImageCatalogSpecComponentImages | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'image': obj.image,
+    'key': obj.key,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -13711,6 +15527,13 @@ export function toJson_ClusterImageCatalogSpec(obj: ClusterImageCatalogSpec | un
  * @schema ClusterImageCatalogSpecImages
  */
 export interface ClusterImageCatalogSpecImages {
+  /**
+   * The configuration of the extensions to be added
+   *
+   * @schema ClusterImageCatalogSpecImages#extensions
+   */
+  readonly extensions?: ClusterImageCatalogSpecImagesExtensions[];
+
   /**
    * The image reference
    *
@@ -13733,8 +15556,186 @@ export interface ClusterImageCatalogSpecImages {
 export function toJson_ClusterImageCatalogSpecImages(obj: ClusterImageCatalogSpecImages | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'extensions': obj.extensions?.map(y => toJson_ClusterImageCatalogSpecImagesExtensions(y)),
     'image': obj.image,
     'major': obj.major,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ExtensionConfiguration is the configuration used to add
+ * PostgreSQL extensions to the Cluster.
+ *
+ * @schema ClusterImageCatalogSpecImagesExtensions
+ */
+export interface ClusterImageCatalogSpecImagesExtensions {
+  /**
+   * A list of directories within the image to be appended to the
+   * PostgreSQL process's `PATH` environment variable.
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensions#bin_path
+   */
+  readonly binPath?: string[];
+
+  /**
+   * The list of directories inside the image which should be added to dynamic_library_path.
+   * If not defined, defaults to "/lib".
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensions#dynamic_library_path
+   */
+  readonly dynamicLibraryPath?: string[];
+
+  /**
+   * Env is a list of custom environment variables to be set in the
+   * PostgreSQL process for this extension. It is the responsibility of the
+   * cluster administrator to ensure the variables are correct for the
+   * specific extension. Note that changes to these variables require
+   * a manual cluster restart to take effect.
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensions#env
+   */
+  readonly env?: ClusterImageCatalogSpecImagesExtensionsEnv[];
+
+  /**
+   * The list of directories inside the image which should be added to extension_control_path.
+   * If not defined, defaults to "/share".
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensions#extension_control_path
+   */
+  readonly extensionControlPath?: string[];
+
+  /**
+   * The image containing the extension.
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensions#image
+   */
+  readonly image?: ClusterImageCatalogSpecImagesExtensionsImage;
+
+  /**
+   * The list of directories inside the image which should be added to ld_library_path.
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensions#ld_library_path
+   */
+  readonly ldLibraryPath?: string[];
+
+  /**
+   * The name of the extension, required. The limit of 59 characters
+   * leaves room for the prefix the operator adds when deriving the
+   * extension's Kubernetes Volume name (capped at 63 characters).
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensions#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'ClusterImageCatalogSpecImagesExtensions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterImageCatalogSpecImagesExtensions(obj: ClusterImageCatalogSpecImagesExtensions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'bin_path': obj.binPath?.map(y => y),
+    'dynamic_library_path': obj.dynamicLibraryPath?.map(y => y),
+    'env': obj.env?.map(y => toJson_ClusterImageCatalogSpecImagesExtensionsEnv(y)),
+    'extension_control_path': obj.extensionControlPath?.map(y => y),
+    'image': toJson_ClusterImageCatalogSpecImagesExtensionsImage(obj.image),
+    'ld_library_path': obj.ldLibraryPath?.map(y => y),
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ExtensionEnvVar defines an environment variable for a specific extension
+ * image volume.
+ *
+ * @schema ClusterImageCatalogSpecImagesExtensionsEnv
+ */
+export interface ClusterImageCatalogSpecImagesExtensionsEnv {
+  /**
+   * Name of the environment variable to be injected into the
+   * PostgreSQL process.
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensionsEnv#name
+   */
+  readonly name: string;
+
+  /**
+   * Value of the environment variable. CloudNativePG performs a direct
+   * replacement of this value, with support for placeholder expansion.
+   * The ${`image_root`} placeholder resolves to the absolute mount path
+   * of the extension's volume (e.g., `/extensions/my-extension`). This
+   * is particularly useful for allowing applications or libraries to
+   * locate specific directories within the mounted image.
+   * Unrecognized placeholders are rejected. To include a literal ${...}
+   * in the value, escape it as $${...}.
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensionsEnv#value
+   */
+  readonly value: string;
+}
+
+/**
+ * Converts an object of type 'ClusterImageCatalogSpecImagesExtensionsEnv' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterImageCatalogSpecImagesExtensionsEnv(obj: ClusterImageCatalogSpecImagesExtensionsEnv | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'value': obj.value,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The image containing the extension.
+ *
+ * @schema ClusterImageCatalogSpecImagesExtensionsImage
+ */
+export interface ClusterImageCatalogSpecImagesExtensionsImage {
+  /**
+   * Policy for pulling OCI objects. Possible values are:
+   * Always: the kubelet always attempts to pull the reference. Container creation will fail If the pull fails.
+   * Never: the kubelet never pulls the reference and only uses a local image or artifact. Container creation will fail if the reference isn't present.
+   * IfNotPresent: the kubelet pulls if the reference isn't already present on disk. Container creation will fail if the reference isn't present and the pull fails.
+   * Defaults to Always if :latest tag is specified, or IfNotPresent otherwise.
+   *
+   * @default Always if :latest tag is specified, or IfNotPresent otherwise.
+   * @schema ClusterImageCatalogSpecImagesExtensionsImage#pullPolicy
+   */
+  readonly pullPolicy?: string;
+
+  /**
+   * Required: Image or artifact reference to be used.
+   * Behaves in the same way as pod.spec.containers[*].image.
+   * Pull secrets will be assembled in the same way as for the container image by looking up node credentials, SA image pull secrets, and pod spec image pull secrets.
+   * More info: https://kubernetes.io/docs/concepts/containers/images
+   * This field is optional to allow higher level config management to default or override
+   * container images in workload controllers like Deployments and StatefulSets.
+   *
+   * @schema ClusterImageCatalogSpecImagesExtensionsImage#reference
+   */
+  readonly reference?: string;
+}
+
+/**
+ * Converts an object of type 'ClusterImageCatalogSpecImagesExtensionsImage' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ClusterImageCatalogSpecImagesExtensionsImage(obj: ClusterImageCatalogSpecImagesExtensionsImage | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'pullPolicy': obj.pullPolicy,
+    'reference': obj.reference,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -13910,6 +15911,13 @@ export interface DatabaseSpec {
   readonly extensions?: DatabaseSpecExtensions[];
 
   /**
+   * The list of foreign data wrappers to be managed in the database
+   *
+   * @schema DatabaseSpec#fdws
+   */
+  readonly fdws?: DatabaseSpecFdws[];
+
+  /**
    * Maps to the `ICU_LOCALE` parameter of `CREATE DATABASE`. This
    * setting cannot be changed. Specifies the ICU locale when the ICU
    * provider is used. This option requires `localeProvider` to be set to
@@ -13989,11 +15997,27 @@ export interface DatabaseSpec {
   readonly owner: string;
 
   /**
+   * Permissions defines the privileges to grant or revoke on the database
+   * itself, keyed by privilege. Each entry carries a role name and a type of
+   * `grant` (default) or `revoke`, mirroring the existing usage model.
+   *
+   * @schema DatabaseSpec#permissions
+   */
+  readonly permissions?: DatabaseSpecPermissions;
+
+  /**
    * The list of schemas to be managed in the database
    *
    * @schema DatabaseSpec#schemas
    */
   readonly schemas?: DatabaseSpecSchemas[];
+
+  /**
+   * The list of foreign servers to be managed in the database
+   *
+   * @schema DatabaseSpec#servers
+   */
+  readonly servers?: DatabaseSpecServers[];
 
   /**
    * Maps to the `TABLESPACE` parameter of `CREATE DATABASE`.
@@ -14032,6 +16056,7 @@ export function toJson_DatabaseSpec(obj: DatabaseSpec | undefined): Record<strin
     'encoding': obj.encoding,
     'ensure': obj.ensure,
     'extensions': obj.extensions?.map(y => toJson_DatabaseSpecExtensions(y)),
+    'fdws': obj.fdws?.map(y => toJson_DatabaseSpecFdws(y)),
     'icuLocale': obj.icuLocale,
     'icuRules': obj.icuRules,
     'isTemplate': obj.isTemplate,
@@ -14041,7 +16066,9 @@ export function toJson_DatabaseSpec(obj: DatabaseSpec | undefined): Record<strin
     'localeProvider': obj.localeProvider,
     'name': obj.name,
     'owner': obj.owner,
+    'permissions': toJson_DatabaseSpecPermissions(obj.permissions),
     'schemas': obj.schemas?.map(y => toJson_DatabaseSpecSchemas(y)),
+    'servers': obj.servers?.map(y => toJson_DatabaseSpecServers(y)),
     'tablespace': obj.tablespace,
     'template': obj.template,
   };
@@ -14113,17 +16140,17 @@ export enum DatabaseSpecEnsure {
  */
 export interface DatabaseSpecExtensions {
   /**
-   * Specifies whether an extension/schema should be present or absent in
-   * the database. If set to `present`, the extension/schema will be
-   * created if it does not exist. If set to `absent`, the
-   * extension/schema will be removed if it exists.
+   * Specifies whether an object (e.g schema) should be present or absent
+   * in the database. If set to `present`, the object will be created if
+   * it does not exist. If set to `absent`, the extension/schema will be
+   * removed if it exists.
    *
    * @schema DatabaseSpecExtensions#ensure
    */
   readonly ensure?: DatabaseSpecExtensionsEnsure;
 
   /**
-   * Name of the extension/schema
+   * Name of the object (extension, schema, FDW, server)
    *
    * @schema DatabaseSpecExtensions#name
    */
@@ -14168,23 +16195,167 @@ export function toJson_DatabaseSpecExtensions(obj: DatabaseSpecExtensions | unde
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * FDWSpec configures an Foreign Data Wrapper in a database
+ *
+ * @schema DatabaseSpecFdws
+ */
+export interface DatabaseSpecFdws {
+  /**
+   * Specifies whether an object (e.g schema) should be present or absent
+   * in the database. If set to `present`, the object will be created if
+   * it does not exist. If set to `absent`, the extension/schema will be
+   * removed if it exists.
+   *
+   * @schema DatabaseSpecFdws#ensure
+   */
+  readonly ensure?: DatabaseSpecFdwsEnsure;
+
+  /**
+   * Name of the handler function (e.g., "postgres_fdw_handler").
+   * This will be empty if no handler is specified. In that case,
+   * the default handler is registered when the FDW extension is created.
+   *
+   * @schema DatabaseSpecFdws#handler
+   */
+  readonly handler?: string;
+
+  /**
+   * Name of the object (extension, schema, FDW, server)
+   *
+   * @schema DatabaseSpecFdws#name
+   */
+  readonly name: string;
+
+  /**
+   * Options specifies the configuration options for the FDW.
+   *
+   * @schema DatabaseSpecFdws#options
+   */
+  readonly options?: DatabaseSpecFdwsOptions[];
+
+  /**
+   * Owner specifies the database role that will own the Foreign Data Wrapper.
+   * The role must have superuser privileges in the target database.
+   *
+   * @schema DatabaseSpecFdws#owner
+   */
+  readonly owner?: string;
+
+  /**
+   * List of roles for which `USAGE` privileges on the FDW are granted or revoked.
+   *
+   * @schema DatabaseSpecFdws#usage
+   */
+  readonly usage?: DatabaseSpecFdwsUsage[];
+
+  /**
+   * Name of the validator function (e.g., "postgres_fdw_validator").
+   * This will be empty if no validator is specified. In that case,
+   * the default validator is registered when the FDW extension is created.
+   *
+   * @schema DatabaseSpecFdws#validator
+   */
+  readonly validator?: string;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecFdws' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecFdws(obj: DatabaseSpecFdws | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'ensure': obj.ensure,
+    'handler': obj.handler,
+    'name': obj.name,
+    'options': obj.options?.map(y => toJson_DatabaseSpecFdwsOptions(y)),
+    'owner': obj.owner,
+    'usage': obj.usage?.map(y => toJson_DatabaseSpecFdwsUsage(y)),
+    'validator': obj.validator,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Permissions defines the privileges to grant or revoke on the database
+ * itself, keyed by privilege. Each entry carries a role name and a type of
+ * `grant` (default) or `revoke`, mirroring the existing usage model.
+ *
+ * @schema DatabaseSpecPermissions
+ */
+export interface DatabaseSpecPermissions {
+  /**
+   * List of roles for which every database privilege (`CONNECT`, `CREATE`
+   * and `TEMPORARY`) is granted or revoked. This is only a shortcut: it is
+   * expanded into the three individual privileges before reconciliation, and
+   * the status reports the expanded entries.
+   *
+   * @schema DatabaseSpecPermissions#all
+   */
+  readonly all?: DatabaseSpecPermissionsAll[];
+
+  /**
+   * List of roles for which the `CONNECT` privilege on the database is granted or revoked.
+   * Maps to `GRANT CONNECT ON DATABASE ... TO ...` / `REVOKE CONNECT ON DATABASE ... FROM ...`.
+   *
+   * @schema DatabaseSpecPermissions#connect
+   */
+  readonly connect?: DatabaseSpecPermissionsConnect[];
+
+  /**
+   * List of roles for which the `CREATE` privilege on the database is granted or revoked.
+   * Maps to `GRANT CREATE ON DATABASE ... TO ...` / `REVOKE CREATE ON DATABASE ... FROM ...`.
+   *
+   * @schema DatabaseSpecPermissions#create
+   */
+  readonly create?: DatabaseSpecPermissionsCreate[];
+
+  /**
+   * List of roles for which the `TEMPORARY` privilege on the database is granted or revoked.
+   * Maps to `GRANT TEMPORARY ON DATABASE ... TO ...` / `REVOKE TEMPORARY ON DATABASE ... FROM ...`.
+   *
+   * @schema DatabaseSpecPermissions#temporary
+   */
+  readonly temporary?: DatabaseSpecPermissionsTemporary[];
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecPermissions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecPermissions(obj: DatabaseSpecPermissions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'all': obj.all?.map(y => toJson_DatabaseSpecPermissionsAll(y)),
+    'connect': obj.connect?.map(y => toJson_DatabaseSpecPermissionsConnect(y)),
+    'create': obj.create?.map(y => toJson_DatabaseSpecPermissionsCreate(y)),
+    'temporary': obj.temporary?.map(y => toJson_DatabaseSpecPermissionsTemporary(y)),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * SchemaSpec configures a schema in a database
  *
  * @schema DatabaseSpecSchemas
  */
 export interface DatabaseSpecSchemas {
   /**
-   * Specifies whether an extension/schema should be present or absent in
-   * the database. If set to `present`, the extension/schema will be
-   * created if it does not exist. If set to `absent`, the
-   * extension/schema will be removed if it exists.
+   * Specifies whether an object (e.g schema) should be present or absent
+   * in the database. If set to `present`, the object will be created if
+   * it does not exist. If set to `absent`, the extension/schema will be
+   * removed if it exists.
    *
    * @schema DatabaseSpecSchemas#ensure
    */
   readonly ensure?: DatabaseSpecSchemasEnsure;
 
   /**
-   * Name of the extension/schema
+   * Name of the object (extension, schema, FDW, server)
    *
    * @schema DatabaseSpecSchemas#name
    */
@@ -14193,11 +16364,22 @@ export interface DatabaseSpecSchemas {
   /**
    * The role name of the user who owns the schema inside PostgreSQL.
    * It maps to the `AUTHORIZATION` parameter of `CREATE SCHEMA` and the
-   * `OWNER TO` command of `ALTER SCHEMA`.
+   * `OWNER TO` command of `ALTER SCHEMA`. If left empty, the schema is
+   * owned by `postgres`, the role CloudNativePG uses to connect to the
+   * database.
    *
    * @schema DatabaseSpecSchemas#owner
    */
   readonly owner?: string;
+
+  /**
+   * Permissions defines the privileges to grant or revoke on the schema,
+   * keyed by privilege. Each entry carries a role name and a type of
+   * `grant` (default) or `revoke`, mirroring the existing usage model.
+   *
+   * @schema DatabaseSpecSchemas#permissions
+   */
+  readonly permissions?: DatabaseSpecSchemasPermissions;
 }
 
 /**
@@ -14210,6 +16392,7 @@ export function toJson_DatabaseSpecSchemas(obj: DatabaseSpecSchemas | undefined)
     'ensure': obj.ensure,
     'name': obj.name,
     'owner': obj.owner,
+    'permissions': toJson_DatabaseSpecSchemasPermissions(obj.permissions),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -14217,10 +16400,74 @@ export function toJson_DatabaseSpecSchemas(obj: DatabaseSpecSchemas | undefined)
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
- * Specifies whether an extension/schema should be present or absent in
- * the database. If set to `present`, the extension/schema will be
- * created if it does not exist. If set to `absent`, the
- * extension/schema will be removed if it exists.
+ * ServerSpec configures a server of a foreign data wrapper
+ *
+ * @schema DatabaseSpecServers
+ */
+export interface DatabaseSpecServers {
+  /**
+   * Specifies whether an object (e.g schema) should be present or absent
+   * in the database. If set to `present`, the object will be created if
+   * it does not exist. If set to `absent`, the extension/schema will be
+   * removed if it exists.
+   *
+   * @schema DatabaseSpecServers#ensure
+   */
+  readonly ensure?: DatabaseSpecServersEnsure;
+
+  /**
+   * The name of the Foreign Data Wrapper (FDW)
+   *
+   * @schema DatabaseSpecServers#fdw
+   */
+  readonly fdw: string;
+
+  /**
+   * Name of the object (extension, schema, FDW, server)
+   *
+   * @schema DatabaseSpecServers#name
+   */
+  readonly name: string;
+
+  /**
+   * Options specifies the configuration options for the server
+   * (key is the option name, value is the option value).
+   *
+   * @schema DatabaseSpecServers#options
+   */
+  readonly options?: DatabaseSpecServersOptions[];
+
+  /**
+   * List of roles for which `USAGE` privileges on the server are granted or revoked.
+   *
+   * @schema DatabaseSpecServers#usage
+   */
+  readonly usage?: DatabaseSpecServersUsage[];
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecServers' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecServers(obj: DatabaseSpecServers | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'ensure': obj.ensure,
+    'fdw': obj.fdw,
+    'name': obj.name,
+    'options': obj.options?.map(y => toJson_DatabaseSpecServersOptions(y)),
+    'usage': obj.usage?.map(y => toJson_DatabaseSpecServersUsage(y)),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Specifies whether an object (e.g schema) should be present or absent
+ * in the database. If set to `present`, the object will be created if
+ * it does not exist. If set to `absent`, the extension/schema will be
+ * removed if it exists.
  *
  * @schema DatabaseSpecExtensionsEnsure
  */
@@ -14232,10 +16479,252 @@ export enum DatabaseSpecExtensionsEnsure {
 }
 
 /**
- * Specifies whether an extension/schema should be present or absent in
- * the database. If set to `present`, the extension/schema will be
- * created if it does not exist. If set to `absent`, the
- * extension/schema will be removed if it exists.
+ * Specifies whether an object (e.g schema) should be present or absent
+ * in the database. If set to `present`, the object will be created if
+ * it does not exist. If set to `absent`, the extension/schema will be
+ * removed if it exists.
+ *
+ * @schema DatabaseSpecFdwsEnsure
+ */
+export enum DatabaseSpecFdwsEnsure {
+  /** present */
+  PRESENT = "present",
+  /** absent */
+  ABSENT = "absent",
+}
+
+/**
+ * OptionSpec holds the name, value and the ensure field for an option
+ *
+ * @schema DatabaseSpecFdwsOptions
+ */
+export interface DatabaseSpecFdwsOptions {
+  /**
+   * Specifies whether an option should be present or absent in
+   * the database. If set to `present`, the option will be
+   * created if it does not exist. If set to `absent`, the
+   * option will be removed if it exists.
+   *
+   * @schema DatabaseSpecFdwsOptions#ensure
+   */
+  readonly ensure?: DatabaseSpecFdwsOptionsEnsure;
+
+  /**
+   * Name of the option
+   *
+   * @schema DatabaseSpecFdwsOptions#name
+   */
+  readonly name: string;
+
+  /**
+   * Value of the option
+   *
+   * @schema DatabaseSpecFdwsOptions#value
+   */
+  readonly value: string;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecFdwsOptions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecFdwsOptions(obj: DatabaseSpecFdwsOptions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'ensure': obj.ensure,
+    'name': obj.name,
+    'value': obj.value,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * UsageSpec grants or revokes a privilege for a role, or for `public`
+ *
+ * @schema DatabaseSpecFdwsUsage
+ */
+export interface DatabaseSpecFdwsUsage {
+  /**
+   * Name of the role, or `public` to target all roles
+   *
+   * @schema DatabaseSpecFdwsUsage#name
+   */
+  readonly name: string;
+
+  /**
+   * Whether the privilege is granted to or revoked from the role
+   *
+   * @schema DatabaseSpecFdwsUsage#type
+   */
+  readonly type?: DatabaseSpecFdwsUsageType;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecFdwsUsage' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecFdwsUsage(obj: DatabaseSpecFdwsUsage | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * UsageSpec grants or revokes a privilege for a role, or for `public`
+ *
+ * @schema DatabaseSpecPermissionsAll
+ */
+export interface DatabaseSpecPermissionsAll {
+  /**
+   * Name of the role, or `public` to target all roles
+   *
+   * @schema DatabaseSpecPermissionsAll#name
+   */
+  readonly name: string;
+
+  /**
+   * Whether the privilege is granted to or revoked from the role
+   *
+   * @schema DatabaseSpecPermissionsAll#type
+   */
+  readonly type?: DatabaseSpecPermissionsAllType;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecPermissionsAll' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecPermissionsAll(obj: DatabaseSpecPermissionsAll | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * UsageSpec grants or revokes a privilege for a role, or for `public`
+ *
+ * @schema DatabaseSpecPermissionsConnect
+ */
+export interface DatabaseSpecPermissionsConnect {
+  /**
+   * Name of the role, or `public` to target all roles
+   *
+   * @schema DatabaseSpecPermissionsConnect#name
+   */
+  readonly name: string;
+
+  /**
+   * Whether the privilege is granted to or revoked from the role
+   *
+   * @schema DatabaseSpecPermissionsConnect#type
+   */
+  readonly type?: DatabaseSpecPermissionsConnectType;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecPermissionsConnect' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecPermissionsConnect(obj: DatabaseSpecPermissionsConnect | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * UsageSpec grants or revokes a privilege for a role, or for `public`
+ *
+ * @schema DatabaseSpecPermissionsCreate
+ */
+export interface DatabaseSpecPermissionsCreate {
+  /**
+   * Name of the role, or `public` to target all roles
+   *
+   * @schema DatabaseSpecPermissionsCreate#name
+   */
+  readonly name: string;
+
+  /**
+   * Whether the privilege is granted to or revoked from the role
+   *
+   * @schema DatabaseSpecPermissionsCreate#type
+   */
+  readonly type?: DatabaseSpecPermissionsCreateType;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecPermissionsCreate' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecPermissionsCreate(obj: DatabaseSpecPermissionsCreate | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * UsageSpec grants or revokes a privilege for a role, or for `public`
+ *
+ * @schema DatabaseSpecPermissionsTemporary
+ */
+export interface DatabaseSpecPermissionsTemporary {
+  /**
+   * Name of the role, or `public` to target all roles
+   *
+   * @schema DatabaseSpecPermissionsTemporary#name
+   */
+  readonly name: string;
+
+  /**
+   * Whether the privilege is granted to or revoked from the role
+   *
+   * @schema DatabaseSpecPermissionsTemporary#type
+   */
+  readonly type?: DatabaseSpecPermissionsTemporaryType;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecPermissionsTemporary' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecPermissionsTemporary(obj: DatabaseSpecPermissionsTemporary | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Specifies whether an object (e.g schema) should be present or absent
+ * in the database. If set to `present`, the object will be created if
+ * it does not exist. If set to `absent`, the extension/schema will be
+ * removed if it exists.
  *
  * @schema DatabaseSpecSchemasEnsure
  */
@@ -14244,6 +16733,984 @@ export enum DatabaseSpecSchemasEnsure {
   PRESENT = "present",
   /** absent */
   ABSENT = "absent",
+}
+
+/**
+ * Permissions defines the privileges to grant or revoke on the schema,
+ * keyed by privilege. Each entry carries a role name and a type of
+ * `grant` (default) or `revoke`, mirroring the existing usage model.
+ *
+ * @schema DatabaseSpecSchemasPermissions
+ */
+export interface DatabaseSpecSchemasPermissions {
+  /**
+   * List of roles for which the `CREATE` privilege on the schema is granted or revoked.
+   * Maps to `GRANT CREATE ON SCHEMA ... TO ...` / `REVOKE CREATE ON SCHEMA ... FROM ...`.
+   *
+   * @schema DatabaseSpecSchemasPermissions#create
+   */
+  readonly create?: DatabaseSpecSchemasPermissionsCreate[];
+
+  /**
+   * List of roles for which the `USAGE` privilege on the schema is granted or revoked.
+   * Maps to `GRANT USAGE ON SCHEMA ... TO ...` / `REVOKE USAGE ON SCHEMA ... FROM ...`.
+   *
+   * @schema DatabaseSpecSchemasPermissions#usage
+   */
+  readonly usage?: DatabaseSpecSchemasPermissionsUsage[];
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecSchemasPermissions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecSchemasPermissions(obj: DatabaseSpecSchemasPermissions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'create': obj.create?.map(y => toJson_DatabaseSpecSchemasPermissionsCreate(y)),
+    'usage': obj.usage?.map(y => toJson_DatabaseSpecSchemasPermissionsUsage(y)),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Specifies whether an object (e.g schema) should be present or absent
+ * in the database. If set to `present`, the object will be created if
+ * it does not exist. If set to `absent`, the extension/schema will be
+ * removed if it exists.
+ *
+ * @schema DatabaseSpecServersEnsure
+ */
+export enum DatabaseSpecServersEnsure {
+  /** present */
+  PRESENT = "present",
+  /** absent */
+  ABSENT = "absent",
+}
+
+/**
+ * OptionSpec holds the name, value and the ensure field for an option
+ *
+ * @schema DatabaseSpecServersOptions
+ */
+export interface DatabaseSpecServersOptions {
+  /**
+   * Specifies whether an option should be present or absent in
+   * the database. If set to `present`, the option will be
+   * created if it does not exist. If set to `absent`, the
+   * option will be removed if it exists.
+   *
+   * @schema DatabaseSpecServersOptions#ensure
+   */
+  readonly ensure?: DatabaseSpecServersOptionsEnsure;
+
+  /**
+   * Name of the option
+   *
+   * @schema DatabaseSpecServersOptions#name
+   */
+  readonly name: string;
+
+  /**
+   * Value of the option
+   *
+   * @schema DatabaseSpecServersOptions#value
+   */
+  readonly value: string;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecServersOptions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecServersOptions(obj: DatabaseSpecServersOptions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'ensure': obj.ensure,
+    'name': obj.name,
+    'value': obj.value,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * UsageSpec grants or revokes a privilege for a role, or for `public`
+ *
+ * @schema DatabaseSpecServersUsage
+ */
+export interface DatabaseSpecServersUsage {
+  /**
+   * Name of the role, or `public` to target all roles
+   *
+   * @schema DatabaseSpecServersUsage#name
+   */
+  readonly name: string;
+
+  /**
+   * Whether the privilege is granted to or revoked from the role
+   *
+   * @schema DatabaseSpecServersUsage#type
+   */
+  readonly type?: DatabaseSpecServersUsageType;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecServersUsage' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecServersUsage(obj: DatabaseSpecServersUsage | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Specifies whether an option should be present or absent in
+ * the database. If set to `present`, the option will be
+ * created if it does not exist. If set to `absent`, the
+ * option will be removed if it exists.
+ *
+ * @schema DatabaseSpecFdwsOptionsEnsure
+ */
+export enum DatabaseSpecFdwsOptionsEnsure {
+  /** present */
+  PRESENT = "present",
+  /** absent */
+  ABSENT = "absent",
+}
+
+/**
+ * Whether the privilege is granted to or revoked from the role
+ *
+ * @schema DatabaseSpecFdwsUsageType
+ */
+export enum DatabaseSpecFdwsUsageType {
+  /** grant */
+  GRANT = "grant",
+  /** revoke */
+  REVOKE = "revoke",
+}
+
+/**
+ * Whether the privilege is granted to or revoked from the role
+ *
+ * @schema DatabaseSpecPermissionsAllType
+ */
+export enum DatabaseSpecPermissionsAllType {
+  /** grant */
+  GRANT = "grant",
+  /** revoke */
+  REVOKE = "revoke",
+}
+
+/**
+ * Whether the privilege is granted to or revoked from the role
+ *
+ * @schema DatabaseSpecPermissionsConnectType
+ */
+export enum DatabaseSpecPermissionsConnectType {
+  /** grant */
+  GRANT = "grant",
+  /** revoke */
+  REVOKE = "revoke",
+}
+
+/**
+ * Whether the privilege is granted to or revoked from the role
+ *
+ * @schema DatabaseSpecPermissionsCreateType
+ */
+export enum DatabaseSpecPermissionsCreateType {
+  /** grant */
+  GRANT = "grant",
+  /** revoke */
+  REVOKE = "revoke",
+}
+
+/**
+ * Whether the privilege is granted to or revoked from the role
+ *
+ * @schema DatabaseSpecPermissionsTemporaryType
+ */
+export enum DatabaseSpecPermissionsTemporaryType {
+  /** grant */
+  GRANT = "grant",
+  /** revoke */
+  REVOKE = "revoke",
+}
+
+/**
+ * UsageSpec grants or revokes a privilege for a role, or for `public`
+ *
+ * @schema DatabaseSpecSchemasPermissionsCreate
+ */
+export interface DatabaseSpecSchemasPermissionsCreate {
+  /**
+   * Name of the role, or `public` to target all roles
+   *
+   * @schema DatabaseSpecSchemasPermissionsCreate#name
+   */
+  readonly name: string;
+
+  /**
+   * Whether the privilege is granted to or revoked from the role
+   *
+   * @schema DatabaseSpecSchemasPermissionsCreate#type
+   */
+  readonly type?: DatabaseSpecSchemasPermissionsCreateType;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecSchemasPermissionsCreate' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecSchemasPermissionsCreate(obj: DatabaseSpecSchemasPermissionsCreate | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * UsageSpec grants or revokes a privilege for a role, or for `public`
+ *
+ * @schema DatabaseSpecSchemasPermissionsUsage
+ */
+export interface DatabaseSpecSchemasPermissionsUsage {
+  /**
+   * Name of the role, or `public` to target all roles
+   *
+   * @schema DatabaseSpecSchemasPermissionsUsage#name
+   */
+  readonly name: string;
+
+  /**
+   * Whether the privilege is granted to or revoked from the role
+   *
+   * @schema DatabaseSpecSchemasPermissionsUsage#type
+   */
+  readonly type?: DatabaseSpecSchemasPermissionsUsageType;
+}
+
+/**
+ * Converts an object of type 'DatabaseSpecSchemasPermissionsUsage' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseSpecSchemasPermissionsUsage(obj: DatabaseSpecSchemasPermissionsUsage | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'type': obj.type,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Specifies whether an option should be present or absent in
+ * the database. If set to `present`, the option will be
+ * created if it does not exist. If set to `absent`, the
+ * option will be removed if it exists.
+ *
+ * @schema DatabaseSpecServersOptionsEnsure
+ */
+export enum DatabaseSpecServersOptionsEnsure {
+  /** present */
+  PRESENT = "present",
+  /** absent */
+  ABSENT = "absent",
+}
+
+/**
+ * Whether the privilege is granted to or revoked from the role
+ *
+ * @schema DatabaseSpecServersUsageType
+ */
+export enum DatabaseSpecServersUsageType {
+  /** grant */
+  GRANT = "grant",
+  /** revoke */
+  REVOKE = "revoke",
+}
+
+/**
+ * Whether the privilege is granted to or revoked from the role
+ *
+ * @schema DatabaseSpecSchemasPermissionsCreateType
+ */
+export enum DatabaseSpecSchemasPermissionsCreateType {
+  /** grant */
+  GRANT = "grant",
+  /** revoke */
+  REVOKE = "revoke",
+}
+
+/**
+ * Whether the privilege is granted to or revoked from the role
+ *
+ * @schema DatabaseSpecSchemasPermissionsUsageType
+ */
+export enum DatabaseSpecSchemasPermissionsUsageType {
+  /** grant */
+  GRANT = "grant",
+  /** revoke */
+  REVOKE = "revoke",
+}
+
+
+/**
+ * DatabaseRole is the Schema for the databaseroles API
+ *
+ * @schema DatabaseRole
+ */
+export class DatabaseRole extends ApiObject {
+  /**
+   * Returns the apiVersion and kind for "DatabaseRole"
+   */
+  public static readonly GVK: GroupVersionKind = {
+    apiVersion: 'postgresql.cnpg.io/v1',
+    kind: 'DatabaseRole',
+  }
+
+  /**
+   * Renders a Kubernetes manifest for "DatabaseRole".
+   *
+   * This can be used to inline resource manifests inside other objects (e.g. as templates).
+   *
+   * @param props initialization props
+   */
+  public static manifest(props: DatabaseRoleProps): any {
+    return {
+      ...DatabaseRole.GVK,
+      ...toJson_DatabaseRoleProps(props),
+    };
+  }
+
+  /**
+   * Defines a "DatabaseRole" API object
+   * @param scope the scope in which to define this object
+   * @param id a scope-local name for the object
+   * @param props initialization props
+   */
+  public constructor(scope: Construct, id: string, props: DatabaseRoleProps) {
+    super(scope, id, {
+      ...DatabaseRole.GVK,
+      ...props,
+    });
+  }
+
+  /**
+   * Renders the object to Kubernetes JSON.
+   */
+  public override toJson(): any {
+    const resolved = super.toJson();
+
+    return {
+      ...DatabaseRole.GVK,
+      ...toJson_DatabaseRoleProps(resolved),
+    };
+  }
+}
+
+/**
+ * DatabaseRole is the Schema for the databaseroles API
+ *
+ * @schema DatabaseRole
+ */
+export interface DatabaseRoleProps {
+  /**
+   * @schema DatabaseRole#metadata
+   */
+  readonly metadata: ApiObjectMetadata;
+
+  /**
+   * Specification of the desired DatabaseRole.
+   * More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+   *
+   * @schema DatabaseRole#spec
+   */
+  readonly spec: DatabaseRoleSpec;
+}
+
+/**
+ * Converts an object of type 'DatabaseRoleProps' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseRoleProps(obj: DatabaseRoleProps | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'metadata': obj.metadata,
+    'spec': toJson_DatabaseRoleSpec(obj.spec),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Specification of the desired DatabaseRole.
+ * More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+ *
+ * @schema DatabaseRoleSpec
+ */
+export interface DatabaseRoleSpec {
+  /**
+   * Whether a role bypasses every row-level security (RLS) policy.
+   * Default is `false`.
+   *
+   * @default false`.
+   * @schema DatabaseRoleSpec#bypassrls
+   */
+  readonly bypassrls?: boolean;
+
+  /**
+   * ClientCertificate configures the operator to generate and renew a TLS client
+   * certificate for this role, signed by the cluster's client CA. The certificate
+   * is stored in a Secret named `<databaserole-name>-client-cert`.
+   * Requires login to be true.
+   *
+   * @schema DatabaseRoleSpec#clientCertificate
+   */
+  readonly clientCertificate?: DatabaseRoleSpecClientCertificate;
+
+  /**
+   * The corresponding cluster
+   *
+   * @schema DatabaseRoleSpec#cluster
+   */
+  readonly cluster: DatabaseRoleSpecCluster;
+
+  /**
+   * Description of the role
+   *
+   * @schema DatabaseRoleSpec#comment
+   */
+  readonly comment?: string;
+
+  /**
+   * If the role can log in, this specifies how many concurrent
+   * connections the role can make. `-1` (the default) means no limit.
+   *
+   * @schema DatabaseRoleSpec#connectionLimit
+   */
+  readonly connectionLimit?: number;
+
+  /**
+   * When set to `true`, the role being defined will be allowed to create
+   * new databases. Specifying `false` (default) will deny a role the
+   * ability to create databases.
+   *
+   * @schema DatabaseRoleSpec#createdb
+   */
+  readonly createdb?: boolean;
+
+  /**
+   * Whether the role will be permitted to create, alter, drop, comment
+   * on, change the security label for, and grant or revoke membership in
+   * other roles. Default is `false`.
+   *
+   * @default false`.
+   * @schema DatabaseRoleSpec#createrole
+   */
+  readonly createrole?: boolean;
+
+  /**
+   * The policy for end-of-life maintenance of this role
+   *
+   * @schema DatabaseRoleSpec#databaseRoleReclaimPolicy
+   */
+  readonly databaseRoleReclaimPolicy?: DatabaseRoleSpecDatabaseRoleReclaimPolicy;
+
+  /**
+   * DisablePassword indicates that a role's password should be set to NULL in Postgres
+   *
+   * @schema DatabaseRoleSpec#disablePassword
+   */
+  readonly disablePassword?: boolean;
+
+  /**
+   * Ensure the role is `present` or `absent` - defaults to "present"
+   *
+   * @schema DatabaseRoleSpec#ensure
+   */
+  readonly ensure?: DatabaseRoleSpecEnsure;
+
+  /**
+   * List of one or more existing roles to which this role will be
+   * immediately added as a new member. Default empty.
+   * Changes to the list are applied to an existing role through
+   * `GRANT` and `REVOKE` statements, not only at role creation.
+   *
+   * @schema DatabaseRoleSpec#inRoles
+   */
+  readonly inRoles?: string[];
+
+  /**
+   * Whether a role "inherits" the privileges of roles it is a member of.
+   * Default is `true`.
+   *
+   * @default true`.
+   * @schema DatabaseRoleSpec#inherit
+   */
+  readonly inherit?: boolean;
+
+  /**
+   * Whether the role is allowed to log in. A role having the `login`
+   * attribute can be thought of as a user. Roles without this attribute
+   * are useful for managing database privileges, but are not users in
+   * the usual sense of the word. Default is `false`.
+   *
+   * @default false`.
+   * @schema DatabaseRoleSpec#login
+   */
+  readonly login?: boolean;
+
+  /**
+   * Name of the role
+   *
+   * @schema DatabaseRoleSpec#name
+   */
+  readonly name: string;
+
+  /**
+   * Password configures how the operator manages the password of this role,
+   * instead of requiring a pre-existing Secret through `passwordSecret` or
+   * disabling it through `disablePassword`. Mutually exclusive with both.
+   *
+   * @schema DatabaseRoleSpec#password
+   */
+  readonly password?: DatabaseRoleSpecPassword;
+
+  /**
+   * Secret containing the password of the role (if present).
+   * If null, the password will be ignored unless DisablePassword is set.
+   * When set, the secret must follow the `kubernetes.io/basic-auth` format
+   * and contain both a `username` and a `password` field.
+   *
+   * @schema DatabaseRoleSpec#passwordSecret
+   */
+  readonly passwordSecret?: DatabaseRoleSpecPasswordSecret;
+
+  /**
+   * Whether a role is a replication role. A role must have this
+   * attribute (or be a superuser) in order to be able to connect to the
+   * server in replication mode (physical or logical replication) and in
+   * order to be able to create or drop replication slots. A role having
+   * the `replication` attribute is a very highly privileged role, and
+   * should only be used on roles actually used for replication. Default
+   * is `false`.
+   *
+   * @default false`.
+   * @schema DatabaseRoleSpec#replication
+   */
+  readonly replication?: boolean;
+
+  /**
+   * Whether the role is a `superuser` who can override all access
+   * restrictions within the database - superuser status is dangerous and
+   * should be used only when really needed. You must yourself be a
+   * superuser to create a new superuser. Defaults is `false`.
+   *
+   * @default false`.
+   * @schema DatabaseRoleSpec#superuser
+   */
+  readonly superuser?: boolean;
+
+  /**
+   * Date and time after which the role's password is no longer valid.
+   * When omitted, the password will never expire (default).
+   * On a `DatabaseRole` whose password the operator generates with a
+   * `password.duration`, this is controlled by the operator instead: the role
+   * is valid until the generated password expires, and setting `validUntil`
+   * explicitly is rejected.
+   *
+   * @schema DatabaseRoleSpec#validUntil
+   */
+  readonly validUntil?: Date;
+}
+
+/**
+ * Converts an object of type 'DatabaseRoleSpec' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseRoleSpec(obj: DatabaseRoleSpec | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'bypassrls': obj.bypassrls,
+    'clientCertificate': toJson_DatabaseRoleSpecClientCertificate(obj.clientCertificate),
+    'cluster': toJson_DatabaseRoleSpecCluster(obj.cluster),
+    'comment': obj.comment,
+    'connectionLimit': obj.connectionLimit,
+    'createdb': obj.createdb,
+    'createrole': obj.createrole,
+    'databaseRoleReclaimPolicy': obj.databaseRoleReclaimPolicy,
+    'disablePassword': obj.disablePassword,
+    'ensure': obj.ensure,
+    'inRoles': obj.inRoles?.map(y => y),
+    'inherit': obj.inherit,
+    'login': obj.login,
+    'name': obj.name,
+    'password': toJson_DatabaseRoleSpecPassword(obj.password),
+    'passwordSecret': toJson_DatabaseRoleSpecPasswordSecret(obj.passwordSecret),
+    'replication': obj.replication,
+    'superuser': obj.superuser,
+    'validUntil': obj.validUntil?.toISOString(),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ClientCertificate configures the operator to generate and renew a TLS client
+ * certificate for this role, signed by the cluster's client CA. The certificate
+ * is stored in a Secret named `<databaserole-name>-client-cert`.
+ * Requires login to be true.
+ *
+ * @schema DatabaseRoleSpecClientCertificate
+ */
+export interface DatabaseRoleSpecClientCertificate {
+  /**
+   * Duration is the lifetime of the generated client certificate, at least one
+   * minute. Expressed in Go duration units, so a day has to be written as
+   * hours: 90 days is `2160h`. Defaults to the operator's
+   * `CERTIFICATE_DURATION` setting (90 days).
+   *
+   * @default the operator's
+   * @schema DatabaseRoleSpecClientCertificate#duration
+   */
+  readonly duration?: string;
+
+  /**
+   * Enabled turns on client certificate issuance for this role. When true,
+   * the role must have login enabled. Defaults to true when the block is present.
+   *
+   * @default true when the block is present.
+   * @schema DatabaseRoleSpecClientCertificate#enabled
+   */
+  readonly enabled?: boolean;
+
+  /**
+   * RenewBefore is how long before expiry the certificate is renewed, in Go
+   * duration units, at most half of `duration` and only accepted together with
+   * it. Defaults to the operator's `EXPIRING_CHECK_THRESHOLD` setting (7 days),
+   * capped at half the lifetime. Renewal generates a new private key along with
+   * the new certificate.
+   *
+   * @default the operator's `EXPIRING_CHECK_THRESHOLD` setting (7 days),
+   * @schema DatabaseRoleSpecClientCertificate#renewBefore
+   */
+  readonly renewBefore?: string;
+}
+
+/**
+ * Converts an object of type 'DatabaseRoleSpecClientCertificate' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseRoleSpecClientCertificate(obj: DatabaseRoleSpecClientCertificate | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'duration': obj.duration,
+    'enabled': obj.enabled,
+    'renewBefore': obj.renewBefore,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The corresponding cluster
+ *
+ * @schema DatabaseRoleSpecCluster
+ */
+export interface DatabaseRoleSpecCluster {
+  /**
+   * Name of the referent.
+   * This field is effectively required, but due to backwards compatibility is
+   * allowed to be empty. Instances of this type with an empty value here are
+   * almost certainly wrong.
+   * More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+   *
+   * @schema DatabaseRoleSpecCluster#name
+   */
+  readonly name?: string;
+}
+
+/**
+ * Converts an object of type 'DatabaseRoleSpecCluster' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseRoleSpecCluster(obj: DatabaseRoleSpecCluster | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The policy for end-of-life maintenance of this role
+ *
+ * @schema DatabaseRoleSpecDatabaseRoleReclaimPolicy
+ */
+export enum DatabaseRoleSpecDatabaseRoleReclaimPolicy {
+  /** delete */
+  DELETE = "delete",
+  /** retain */
+  RETAIN = "retain",
+}
+
+/**
+ * Ensure the role is `present` or `absent` - defaults to "present"
+ *
+ * @schema DatabaseRoleSpecEnsure
+ */
+export enum DatabaseRoleSpecEnsure {
+  /** present */
+  PRESENT = "present",
+  /** absent */
+  ABSENT = "absent",
+}
+
+/**
+ * Password configures how the operator manages the password of this role,
+ * instead of requiring a pre-existing Secret through `passwordSecret` or
+ * disabling it through `disablePassword`. Mutually exclusive with both.
+ *
+ * @schema DatabaseRoleSpecPassword
+ */
+export interface DatabaseRoleSpecPassword {
+  /**
+   * Criteria constrains the generated password. Only meaningful when `mode`
+   * is `generate`.
+   *
+   * @schema DatabaseRoleSpecPassword#criteria
+   */
+  readonly criteria?: DatabaseRoleSpecPasswordCriteria;
+
+  /**
+   * Duration is the lifetime of the generated password, at least one minute:
+   * once it is reached, minus `renewBefore`, the operator generates a new
+   * password and applies it to the role. When unset, the password is generated
+   * once and never rotated. Only allowed when `mode` is `generate`, since
+   * nothing else here rotates a password.
+   *
+   * @schema DatabaseRoleSpecPassword#duration
+   */
+  readonly duration?: string;
+
+  /**
+   * Mode governs how the operator manages the password of this role, and is
+   * required whenever the `password` stanza is present: `generate` generates
+   * and rotates a password kept in a Secret the operator owns; `secret`
+   * reads the password from an existing Secret named by `secret`, without
+   * generating or owning one; `external` stops managing it, deleting any
+   * Secret previously generated and setting the password it held to NULL,
+   * while leaving a password it never generated untouched; `setNull` sets the
+   * password of the role to NULL in PostgreSQL, disabling password
+   * authentication for it. It has no default, since asking for a password
+   * without saying how it is managed is ambiguous, and cannot be removed
+   * once set: the mode always has to say what happens to the password.
+   *
+   * @schema DatabaseRoleSpecPassword#mode
+   */
+  readonly mode: DatabaseRoleSpecPasswordMode;
+
+  /**
+   * RenewBefore is how long before the end of its lifetime the password is
+   * rotated. Only meaningful together with `duration`, and it must be at most
+   * half of it, so that the password is not due for rotation as soon as it is
+   * generated. Defaults to the operator's `EXPIRING_CHECK_THRESHOLD` setting
+   * (7 days), capped at half of the lifetime. Only allowed when `mode` is
+   * `generate`, since nothing else here rotates a password.
+   *
+   * @default the operator's `EXPIRING_CHECK_THRESHOLD` setting
+   * @schema DatabaseRoleSpecPassword#renewBefore
+   */
+  readonly renewBefore?: string;
+
+  /**
+   * Secret is the name of the Secret holding the password of this role: the
+   * one the operator generates into and never overwrites if it does not own
+   * (when `mode` is `generate`, defaulting to `<databaserole-name>-password`),
+   * or an existing one to read the password from, required and never written
+   * to (when `mode` is `secret`). Only meaningful in those two modes.
+   *
+   * @schema DatabaseRoleSpecPassword#secret
+   */
+  readonly secret?: string;
+}
+
+/**
+ * Converts an object of type 'DatabaseRoleSpecPassword' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseRoleSpecPassword(obj: DatabaseRoleSpecPassword | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'criteria': toJson_DatabaseRoleSpecPasswordCriteria(obj.criteria),
+    'duration': obj.duration,
+    'mode': obj.mode,
+    'renewBefore': obj.renewBefore,
+    'secret': obj.secret,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Secret containing the password of the role (if present).
+ * If null, the password will be ignored unless DisablePassword is set.
+ * When set, the secret must follow the `kubernetes.io/basic-auth` format
+ * and contain both a `username` and a `password` field.
+ *
+ * @schema DatabaseRoleSpecPasswordSecret
+ */
+export interface DatabaseRoleSpecPasswordSecret {
+  /**
+   * Name of the referent.
+   *
+   * @schema DatabaseRoleSpecPasswordSecret#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'DatabaseRoleSpecPasswordSecret' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseRoleSpecPasswordSecret(obj: DatabaseRoleSpecPasswordSecret | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Criteria constrains the generated password. Only meaningful when `mode`
+ * is `generate`.
+ *
+ * @schema DatabaseRoleSpecPasswordCriteria
+ */
+export interface DatabaseRoleSpecPasswordCriteria {
+  /**
+   * AllowRepeat allows the same character to appear more than once in the
+   * generated password.
+   *
+   * @schema DatabaseRoleSpecPasswordCriteria#allowRepeat
+   */
+  readonly allowRepeat?: boolean;
+
+  /**
+   * Digits is the number of digits in the generated password. Defaults to 25%
+   * of its length, and never to more than 10: unless `allowRepeat` is set, the
+   * generator cannot use the same digit twice.
+   *
+   * @default 25%
+   * @schema DatabaseRoleSpecPasswordCriteria#digits
+   */
+  readonly digits?: number;
+
+  /**
+   * Length of the generated password.
+   *
+   * @schema DatabaseRoleSpecPasswordCriteria#length
+   */
+  readonly length?: number;
+
+  /**
+   * NoUpper disables uppercase characters in the generated password.
+   *
+   * @schema DatabaseRoleSpecPasswordCriteria#noUpper
+   */
+  readonly noUpper?: boolean;
+
+  /**
+   * SymbolCharacters is the set of symbols the generated password can draw
+   * from. Defaults to the symbols of the generator (``~!@#$%^&*()_+`-={}|[]\:"<>?,./``).
+   * Only ASCII punctuation is accepted: a letter or a digit here would collide
+   * with the rest of the password when `allowRepeat` is not set, and whitespace
+   * would be trimmed away before the password is applied to the role.
+   *
+   * @default the symbols of the generator (``~!@#$%^&*()_+`-={}|[]\:"<>?,./``).
+   * @schema DatabaseRoleSpecPasswordCriteria#symbolCharacters
+   */
+  readonly symbolCharacters?: string;
+
+  /**
+   * Symbols is the number of symbol characters in the generated password.
+   * Defaults to 0.
+   *
+   * @default 0.
+   * @schema DatabaseRoleSpecPasswordCriteria#symbols
+   */
+  readonly symbols?: number;
+}
+
+/**
+ * Converts an object of type 'DatabaseRoleSpecPasswordCriteria' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_DatabaseRoleSpecPasswordCriteria(obj: DatabaseRoleSpecPasswordCriteria | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'allowRepeat': obj.allowRepeat,
+    'digits': obj.digits,
+    'length': obj.length,
+    'noUpper': obj.noUpper,
+    'symbolCharacters': obj.symbolCharacters,
+    'symbols': obj.symbols,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * Mode governs how the operator manages the password of this role, and is
+ * required whenever the `password` stanza is present: `generate` generates
+ * and rotates a password kept in a Secret the operator owns; `secret`
+ * reads the password from an existing Secret named by `secret`, without
+ * generating or owning one; `external` stops managing it, deleting any
+ * Secret previously generated and setting the password it held to NULL,
+ * while leaving a password it never generated untouched; `setNull` sets the
+ * password of the role to NULL in PostgreSQL, disabling password
+ * authentication for it. It has no default, since asking for a password
+ * without saying how it is managed is ambiguous, and cannot be removed
+ * once set: the mode always has to say what happens to the password.
+ *
+ * @schema DatabaseRoleSpecPasswordMode
+ */
+export enum DatabaseRoleSpecPasswordMode {
+  /** generate */
+  GENERATE = "generate",
+  /** secret */
+  SECRET = "secret",
+  /** external */
+  EXTERNAL = "external",
+  /** setNull */
+  SET_NULL = "setNull",
 }
 
 
@@ -14431,6 +17898,14 @@ export function toJson_ImageCatalogProps(obj: ImageCatalogProps | undefined): Re
  */
 export interface ImageCatalogSpec {
   /**
+   * ComponentImages is a list of named images for components other than PostgreSQL
+   * (e.g. pgbouncer). Keys must be unique within a catalog.
+   *
+   * @schema ImageCatalogSpec#componentImages
+   */
+  readonly componentImages?: ImageCatalogSpecComponentImages[];
+
+  /**
    * List of CatalogImages available in the catalog
    *
    * @schema ImageCatalogSpec#images
@@ -14445,7 +17920,44 @@ export interface ImageCatalogSpec {
 export function toJson_ImageCatalogSpec(obj: ImageCatalogSpec | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'componentImages': obj.componentImages?.map(y => toJson_ImageCatalogSpecComponentImages(y)),
     'images': obj.images?.map(y => toJson_ImageCatalogSpecImages(y)),
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * CatalogComponentImage is a named image entry for a non-PostgreSQL component.
+ *
+ * @schema ImageCatalogSpecComponentImages
+ */
+export interface ImageCatalogSpecComponentImages {
+  /**
+   * Image is the container image reference.
+   *
+   * @schema ImageCatalogSpecComponentImages#image
+   */
+  readonly image: string;
+
+  /**
+   * Key is the unique identifier for this image within the catalog.
+   *
+   * @schema ImageCatalogSpecComponentImages#key
+   */
+  readonly key: string;
+}
+
+/**
+ * Converts an object of type 'ImageCatalogSpecComponentImages' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ImageCatalogSpecComponentImages(obj: ImageCatalogSpecComponentImages | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'image': obj.image,
+    'key': obj.key,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -14458,6 +17970,13 @@ export function toJson_ImageCatalogSpec(obj: ImageCatalogSpec | undefined): Reco
  * @schema ImageCatalogSpecImages
  */
 export interface ImageCatalogSpecImages {
+  /**
+   * The configuration of the extensions to be added
+   *
+   * @schema ImageCatalogSpecImages#extensions
+   */
+  readonly extensions?: ImageCatalogSpecImagesExtensions[];
+
   /**
    * The image reference
    *
@@ -14480,8 +17999,186 @@ export interface ImageCatalogSpecImages {
 export function toJson_ImageCatalogSpecImages(obj: ImageCatalogSpecImages | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'extensions': obj.extensions?.map(y => toJson_ImageCatalogSpecImagesExtensions(y)),
     'image': obj.image,
     'major': obj.major,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ExtensionConfiguration is the configuration used to add
+ * PostgreSQL extensions to the Cluster.
+ *
+ * @schema ImageCatalogSpecImagesExtensions
+ */
+export interface ImageCatalogSpecImagesExtensions {
+  /**
+   * A list of directories within the image to be appended to the
+   * PostgreSQL process's `PATH` environment variable.
+   *
+   * @schema ImageCatalogSpecImagesExtensions#bin_path
+   */
+  readonly binPath?: string[];
+
+  /**
+   * The list of directories inside the image which should be added to dynamic_library_path.
+   * If not defined, defaults to "/lib".
+   *
+   * @schema ImageCatalogSpecImagesExtensions#dynamic_library_path
+   */
+  readonly dynamicLibraryPath?: string[];
+
+  /**
+   * Env is a list of custom environment variables to be set in the
+   * PostgreSQL process for this extension. It is the responsibility of the
+   * cluster administrator to ensure the variables are correct for the
+   * specific extension. Note that changes to these variables require
+   * a manual cluster restart to take effect.
+   *
+   * @schema ImageCatalogSpecImagesExtensions#env
+   */
+  readonly env?: ImageCatalogSpecImagesExtensionsEnv[];
+
+  /**
+   * The list of directories inside the image which should be added to extension_control_path.
+   * If not defined, defaults to "/share".
+   *
+   * @schema ImageCatalogSpecImagesExtensions#extension_control_path
+   */
+  readonly extensionControlPath?: string[];
+
+  /**
+   * The image containing the extension.
+   *
+   * @schema ImageCatalogSpecImagesExtensions#image
+   */
+  readonly image?: ImageCatalogSpecImagesExtensionsImage;
+
+  /**
+   * The list of directories inside the image which should be added to ld_library_path.
+   *
+   * @schema ImageCatalogSpecImagesExtensions#ld_library_path
+   */
+  readonly ldLibraryPath?: string[];
+
+  /**
+   * The name of the extension, required. The limit of 59 characters
+   * leaves room for the prefix the operator adds when deriving the
+   * extension's Kubernetes Volume name (capped at 63 characters).
+   *
+   * @schema ImageCatalogSpecImagesExtensions#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'ImageCatalogSpecImagesExtensions' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ImageCatalogSpecImagesExtensions(obj: ImageCatalogSpecImagesExtensions | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'bin_path': obj.binPath?.map(y => y),
+    'dynamic_library_path': obj.dynamicLibraryPath?.map(y => y),
+    'env': obj.env?.map(y => toJson_ImageCatalogSpecImagesExtensionsEnv(y)),
+    'extension_control_path': obj.extensionControlPath?.map(y => y),
+    'image': toJson_ImageCatalogSpecImagesExtensionsImage(obj.image),
+    'ld_library_path': obj.ldLibraryPath?.map(y => y),
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ExtensionEnvVar defines an environment variable for a specific extension
+ * image volume.
+ *
+ * @schema ImageCatalogSpecImagesExtensionsEnv
+ */
+export interface ImageCatalogSpecImagesExtensionsEnv {
+  /**
+   * Name of the environment variable to be injected into the
+   * PostgreSQL process.
+   *
+   * @schema ImageCatalogSpecImagesExtensionsEnv#name
+   */
+  readonly name: string;
+
+  /**
+   * Value of the environment variable. CloudNativePG performs a direct
+   * replacement of this value, with support for placeholder expansion.
+   * The ${`image_root`} placeholder resolves to the absolute mount path
+   * of the extension's volume (e.g., `/extensions/my-extension`). This
+   * is particularly useful for allowing applications or libraries to
+   * locate specific directories within the mounted image.
+   * Unrecognized placeholders are rejected. To include a literal ${...}
+   * in the value, escape it as $${...}.
+   *
+   * @schema ImageCatalogSpecImagesExtensionsEnv#value
+   */
+  readonly value: string;
+}
+
+/**
+ * Converts an object of type 'ImageCatalogSpecImagesExtensionsEnv' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ImageCatalogSpecImagesExtensionsEnv(obj: ImageCatalogSpecImagesExtensionsEnv | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'value': obj.value,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * The image containing the extension.
+ *
+ * @schema ImageCatalogSpecImagesExtensionsImage
+ */
+export interface ImageCatalogSpecImagesExtensionsImage {
+  /**
+   * Policy for pulling OCI objects. Possible values are:
+   * Always: the kubelet always attempts to pull the reference. Container creation will fail If the pull fails.
+   * Never: the kubelet never pulls the reference and only uses a local image or artifact. Container creation will fail if the reference isn't present.
+   * IfNotPresent: the kubelet pulls if the reference isn't already present on disk. Container creation will fail if the reference isn't present and the pull fails.
+   * Defaults to Always if :latest tag is specified, or IfNotPresent otherwise.
+   *
+   * @default Always if :latest tag is specified, or IfNotPresent otherwise.
+   * @schema ImageCatalogSpecImagesExtensionsImage#pullPolicy
+   */
+  readonly pullPolicy?: string;
+
+  /**
+   * Required: Image or artifact reference to be used.
+   * Behaves in the same way as pod.spec.containers[*].image.
+   * Pull secrets will be assembled in the same way as for the container image by looking up node credentials, SA image pull secrets, and pod spec image pull secrets.
+   * More info: https://kubernetes.io/docs/concepts/containers/images
+   * This field is optional to allow higher level config management to default or override
+   * container images in workload controllers like Deployments and StatefulSets.
+   *
+   * @schema ImageCatalogSpecImagesExtensionsImage#reference
+   */
+  readonly reference?: string;
+}
+
+/**
+ * Converts an object of type 'ImageCatalogSpecImagesExtensionsImage' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_ImageCatalogSpecImagesExtensionsImage(obj: ImageCatalogSpecImagesExtensionsImage | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'pullPolicy': obj.pullPolicy,
+    'reference': obj.reference,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -14610,9 +18307,6 @@ export interface PoolerSpec {
   /**
    * The configuration of the monitoring infrastructure of this pooler.
    *
-   * Deprecated: This feature will be removed in an upcoming release. If
-   * you need this functionality, you can create a PodMonitor manually.
-   *
    * @schema PoolerSpec#monitoring
    */
   readonly monitoring?: PoolerSpecMonitoring;
@@ -14623,6 +18317,17 @@ export interface PoolerSpec {
    * @schema PoolerSpec#pgbouncer
    */
   readonly pgbouncer: PoolerSpecPgbouncer;
+
+  /**
+   * Name of an existing ServiceAccount in the same namespace to use for the pooler.
+   * When specified, the operator will not create a new ServiceAccount
+   * but will use the provided one. This is useful for sharing a single
+   * ServiceAccount across multiple poolers (e.g., for cloud IAM configurations).
+   * If not specified, a ServiceAccount will be created with the pooler name.
+   *
+   * @schema PoolerSpec#serviceAccountName
+   */
+  readonly serviceAccountName?: string;
 
   /**
    * Template for the Service to be created
@@ -14658,6 +18363,7 @@ export function toJson_PoolerSpec(obj: PoolerSpec | undefined): Record<string, a
     'instances': obj.instances,
     'monitoring': toJson_PoolerSpecMonitoring(obj.monitoring),
     'pgbouncer': toJson_PoolerSpecPgbouncer(obj.pgbouncer),
+    'serviceAccountName': obj.serviceAccountName,
     'serviceTemplate': toJson_PoolerSpecServiceTemplate(obj.serviceTemplate),
     'template': toJson_PoolerSpecTemplate(obj.template),
     'type': obj.type,
@@ -14737,14 +18443,14 @@ export function toJson_PoolerSpecDeploymentStrategy(obj: PoolerSpecDeploymentStr
 /**
  * The configuration of the monitoring infrastructure of this pooler.
  *
- * Deprecated: This feature will be removed in an upcoming release. If
- * you need this functionality, you can create a PodMonitor manually.
- *
  * @schema PoolerSpecMonitoring
  */
 export interface PoolerSpecMonitoring {
   /**
    * Enable or disable the `PodMonitor`
+   *
+   * Deprecated: This feature will be removed in an upcoming release. If
+   * you need this functionality, you can create a PodMonitor manually.
    *
    * @schema PoolerSpecMonitoring#enablePodMonitor
    */
@@ -14753,6 +18459,9 @@ export interface PoolerSpecMonitoring {
   /**
    * The list of metric relabelings for the `PodMonitor`. Applied to samples before ingestion.
    *
+   * Deprecated: This feature will be removed in an upcoming release. If
+   * you need this functionality, you can create a PodMonitor manually.
+   *
    * @schema PoolerSpecMonitoring#podMonitorMetricRelabelings
    */
   readonly podMonitorMetricRelabelings?: PoolerSpecMonitoringPodMonitorMetricRelabelings[];
@@ -14760,9 +18469,20 @@ export interface PoolerSpecMonitoring {
   /**
    * The list of relabelings for the `PodMonitor`. Applied to samples before scraping.
    *
+   * Deprecated: This feature will be removed in an upcoming release. If
+   * you need this functionality, you can create a PodMonitor manually.
+   *
    * @schema PoolerSpecMonitoring#podMonitorRelabelings
    */
   readonly podMonitorRelabelings?: PoolerSpecMonitoringPodMonitorRelabelings[];
+
+  /**
+   * Configure TLS communication for the metrics endpoint.
+   * Changing tls.enabled option will force a rollout of all instances.
+   *
+   * @schema PoolerSpecMonitoring#tls
+   */
+  readonly tls?: PoolerSpecMonitoringTls;
 }
 
 /**
@@ -14775,6 +18495,7 @@ export function toJson_PoolerSpecMonitoring(obj: PoolerSpecMonitoring | undefine
     'enablePodMonitor': obj.enablePodMonitor,
     'podMonitorMetricRelabelings': obj.podMonitorMetricRelabelings?.map(y => toJson_PoolerSpecMonitoringPodMonitorMetricRelabelings(y)),
     'podMonitorRelabelings': obj.podMonitorRelabelings?.map(y => toJson_PoolerSpecMonitoringPodMonitorRelabelings(y)),
+    'tls': toJson_PoolerSpecMonitoringTls(obj.tls),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -14803,9 +18524,44 @@ export interface PoolerSpecPgbouncer {
    * (e.g. "SELECT usename, passwd FROM pg_catalog.pg_shadow WHERE usename=$1")
    * has to be specified and no automatic CNPG Cluster integration will be triggered.
    *
+   * Deprecated.
+   *
    * @schema PoolerSpecPgbouncer#authQuerySecret
    */
   readonly authQuerySecret?: PoolerSpecPgbouncerAuthQuerySecret;
+
+  /**
+   * ClientCASecret provides PgBouncer’s client_tls_ca_file, the root
+   * CA for validating client certificates
+   *
+   * @schema PoolerSpecPgbouncer#clientCASecret
+   */
+  readonly clientCaSecret?: PoolerSpecPgbouncerClientCaSecret;
+
+  /**
+   * ClientTLSSecret provides PgBouncer’s client_tls_key_file (private key)
+   * and client_tls_cert_file (certificate) used to accept client connections
+   *
+   * @schema PoolerSpecPgbouncer#clientTLSSecret
+   */
+  readonly clientTlsSecret?: PoolerSpecPgbouncerClientTlsSecret;
+
+  /**
+   * Image is the pgbouncer container image to use. When set, it takes
+   * precedence over ImageCatalogRef and the operator default, but is
+   * overridden by an explicit image set in the pod template.
+   *
+   * @schema PoolerSpecPgbouncer#image
+   */
+  readonly image?: string;
+
+  /**
+   * ImageCatalogRef points to an entry in an ImageCatalog or ClusterImageCatalog.
+   * Mutually exclusive with Image.
+   *
+   * @schema PoolerSpecPgbouncer#imageCatalogRef
+   */
+  readonly imageCatalogRef?: PoolerSpecPgbouncerImageCatalogRef;
 
   /**
    * Additional parameters to be passed to PgBouncer - please check
@@ -14839,6 +18595,23 @@ export interface PoolerSpecPgbouncer {
    * @schema PoolerSpecPgbouncer#poolMode
    */
   readonly poolMode?: PoolerSpecPgbouncerPoolMode;
+
+  /**
+   * ServerCASecret provides PgBouncer’s server_tls_ca_file, the root
+   * CA for validating PostgreSQL certificates
+   *
+   * @schema PoolerSpecPgbouncer#serverCASecret
+   */
+  readonly serverCaSecret?: PoolerSpecPgbouncerServerCaSecret;
+
+  /**
+   * ServerTLSSecret, when pointing to a TLS secret, provides pgbouncer's
+   * `server_tls_key_file` and `server_tls_cert_file`, used when
+   * authenticating against PostgreSQL.
+   *
+   * @schema PoolerSpecPgbouncer#serverTLSSecret
+   */
+  readonly serverTlsSecret?: PoolerSpecPgbouncerServerTlsSecret;
 }
 
 /**
@@ -14850,10 +18623,16 @@ export function toJson_PoolerSpecPgbouncer(obj: PoolerSpecPgbouncer | undefined)
   const result = {
     'authQuery': obj.authQuery,
     'authQuerySecret': toJson_PoolerSpecPgbouncerAuthQuerySecret(obj.authQuerySecret),
+    'clientCASecret': toJson_PoolerSpecPgbouncerClientCaSecret(obj.clientCaSecret),
+    'clientTLSSecret': toJson_PoolerSpecPgbouncerClientTlsSecret(obj.clientTlsSecret),
+    'image': obj.image,
+    'imageCatalogRef': toJson_PoolerSpecPgbouncerImageCatalogRef(obj.imageCatalogRef),
     'parameters': ((obj.parameters) === undefined) ? undefined : (Object.entries(obj.parameters).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {})),
     'paused': obj.paused,
     'pg_hba': obj.pgHba?.map(y => y),
     'poolMode': obj.poolMode,
+    'serverCASecret': toJson_PoolerSpecPgbouncerServerCaSecret(obj.serverCaSecret),
+    'serverTLSSecret': toJson_PoolerSpecPgbouncerServerTlsSecret(obj.serverTlsSecret),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -15201,10 +18980,42 @@ export function toJson_PoolerSpecMonitoringPodMonitorRelabelings(obj: PoolerSpec
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * Configure TLS communication for the metrics endpoint.
+ * Changing tls.enabled option will force a rollout of all instances.
+ *
+ * @schema PoolerSpecMonitoringTls
+ */
+export interface PoolerSpecMonitoringTls {
+  /**
+   * Enable TLS for the monitoring endpoint.
+   * Changing this option will force a rollout of all instances.
+   *
+   * @schema PoolerSpecMonitoringTls#enabled
+   */
+  readonly enabled?: boolean;
+}
+
+/**
+ * Converts an object of type 'PoolerSpecMonitoringTls' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_PoolerSpecMonitoringTls(obj: PoolerSpecMonitoringTls | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'enabled': obj.enabled,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * The credentials of the user that need to be used for the authentication
  * query. In case it is specified, also an AuthQuery
  * (e.g. "SELECT usename, passwd FROM pg_catalog.pg_shadow WHERE usename=$1")
  * has to be specified and no automatic CNPG Cluster integration will be triggered.
+ *
+ * Deprecated.
  *
  * @schema PoolerSpecPgbouncerAuthQuerySecret
  */
@@ -15232,6 +19043,119 @@ export function toJson_PoolerSpecPgbouncerAuthQuerySecret(obj: PoolerSpecPgbounc
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * ClientCASecret provides PgBouncer’s client_tls_ca_file, the root
+ * CA for validating client certificates
+ *
+ * @schema PoolerSpecPgbouncerClientCaSecret
+ */
+export interface PoolerSpecPgbouncerClientCaSecret {
+  /**
+   * Name of the referent.
+   *
+   * @schema PoolerSpecPgbouncerClientCaSecret#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'PoolerSpecPgbouncerClientCaSecret' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_PoolerSpecPgbouncerClientCaSecret(obj: PoolerSpecPgbouncerClientCaSecret | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ClientTLSSecret provides PgBouncer’s client_tls_key_file (private key)
+ * and client_tls_cert_file (certificate) used to accept client connections
+ *
+ * @schema PoolerSpecPgbouncerClientTlsSecret
+ */
+export interface PoolerSpecPgbouncerClientTlsSecret {
+  /**
+   * Name of the referent.
+   *
+   * @schema PoolerSpecPgbouncerClientTlsSecret#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'PoolerSpecPgbouncerClientTlsSecret' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_PoolerSpecPgbouncerClientTlsSecret(obj: PoolerSpecPgbouncerClientTlsSecret | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ImageCatalogRef points to an entry in an ImageCatalog or ClusterImageCatalog.
+ * Mutually exclusive with Image.
+ *
+ * @schema PoolerSpecPgbouncerImageCatalogRef
+ */
+export interface PoolerSpecPgbouncerImageCatalogRef {
+  /**
+   * APIGroup is the group for the resource being referenced.
+   * If APIGroup is not specified, the specified Kind must be in the core API group.
+   * For any other third-party types, APIGroup is required.
+   *
+   * @schema PoolerSpecPgbouncerImageCatalogRef#apiGroup
+   */
+  readonly apiGroup?: string;
+
+  /**
+   * Key identifies the entry within the catalog's componentImages list.
+   *
+   * @schema PoolerSpecPgbouncerImageCatalogRef#key
+   */
+  readonly key: string;
+
+  /**
+   * Kind is the type of resource being referenced
+   *
+   * @schema PoolerSpecPgbouncerImageCatalogRef#kind
+   */
+  readonly kind: string;
+
+  /**
+   * Name is the name of resource being referenced
+   *
+   * @schema PoolerSpecPgbouncerImageCatalogRef#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'PoolerSpecPgbouncerImageCatalogRef' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_PoolerSpecPgbouncerImageCatalogRef(obj: PoolerSpecPgbouncerImageCatalogRef | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'apiGroup': obj.apiGroup,
+    'key': obj.key,
+    'kind': obj.kind,
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * The pool mode. Default: `session`.
  *
  * @schema PoolerSpecPgbouncerPoolMode
@@ -15242,6 +19166,65 @@ export enum PoolerSpecPgbouncerPoolMode {
   /** transaction */
   TRANSACTION = "transaction",
 }
+
+/**
+ * ServerCASecret provides PgBouncer’s server_tls_ca_file, the root
+ * CA for validating PostgreSQL certificates
+ *
+ * @schema PoolerSpecPgbouncerServerCaSecret
+ */
+export interface PoolerSpecPgbouncerServerCaSecret {
+  /**
+   * Name of the referent.
+   *
+   * @schema PoolerSpecPgbouncerServerCaSecret#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'PoolerSpecPgbouncerServerCaSecret' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_PoolerSpecPgbouncerServerCaSecret(obj: PoolerSpecPgbouncerServerCaSecret | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * ServerTLSSecret, when pointing to a TLS secret, provides pgbouncer's
+ * `server_tls_key_file` and `server_tls_cert_file`, used when
+ * authenticating against PostgreSQL.
+ *
+ * @schema PoolerSpecPgbouncerServerTlsSecret
+ */
+export interface PoolerSpecPgbouncerServerTlsSecret {
+  /**
+   * Name of the referent.
+   *
+   * @schema PoolerSpecPgbouncerServerTlsSecret#name
+   */
+  readonly name: string;
+}
+
+/**
+ * Converts an object of type 'PoolerSpecPgbouncerServerTlsSecret' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_PoolerSpecPgbouncerServerTlsSecret(obj: PoolerSpecPgbouncerServerTlsSecret | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
  * Standard object's metadata.
@@ -15764,6 +19747,27 @@ export interface PoolerSpecTemplateSpec {
   readonly ephemeralContainers?: PoolerSpecTemplateSpecEphemeralContainers[];
 
   /**
+   * evictionResponders reference responders that react to Evictions based on EvictionRequests.
+   * Responders should observe and communicate through the Eviction Resource API to help with
+   * the graceful termination of a pod. The responders are selected sequentially, according to
+   * their specified priority.
+   *
+   * Responders should periodically report on an eviction progress by updating the
+   * .status.responders[].heartbeatTime field of the Eviction object. If this field is not updated
+   * within the heartbeat deadline defined by the Eviction API (currently 20 minutes), the eviction
+   * is passed over to the next responder with a lower priority. If there is no other responder,
+   * the last default imperative-eviction.k8s.io/evictor responder with a priority of 100 will
+   * evict the pod using the imperative Eviction API (pods/<name>/eviction subresource).
+   *
+   * The maximum length of the responders list is 10.
+   * Responders are not supported when the pod is part of a PodGroup (.spec.schedulingGroup is set).
+   * This field can only be set on creation and is immutable afterwards.
+   *
+   * @schema PoolerSpecTemplateSpec#evictionResponders
+   */
+  readonly evictionResponders?: PoolerSpecTemplateSpecEvictionResponders[];
+
+  /**
    * HostAliases is an optional list of hosts and IPs that will be injected into the pod's hosts
    * file if specified.
    *
@@ -15810,7 +19814,6 @@ export interface PoolerSpecTemplateSpec {
    * When set to false, a new userns is created for the pod. Setting false is useful for
    * mitigating container breakout vulnerabilities even allowing users to run their
    * containers as root without actually having root privileges on the host.
-   * This field is alpha-level and is only honored by servers that enable the UserNamespacesSupport feature.
    *
    * @default true.
    * @schema PoolerSpecTemplateSpec#hostUsers
@@ -15835,7 +19838,6 @@ export interface PoolerSpecTemplateSpec {
    * - `hostNetwork` must be set to false.
    *
    * This field must be a valid DNS subdomain as defined in RFC 1123 and contain at most 64 characters.
-   * Requires the HostnameOverride feature gate to be enabled.
    *
    * @schema PoolerSpecTemplateSpec#hostnameOverride
    */
@@ -15943,6 +19945,8 @@ export interface PoolerSpecTemplateSpec {
   /**
    * PreemptionPolicy is the Policy for preempting pods with lower priority.
    * One of Never, PreemptLowerPriority.
+   * When Priority Admission Controller is enabled, it prevents users from setting
+   * this field. The admission controller populates this field from PriorityClassName.
    * Defaults to PreemptLowerPriority if unset.
    *
    * @default PreemptLowerPriority if unset.
@@ -15989,8 +19993,8 @@ export interface PoolerSpecTemplateSpec {
    * will be made available to those containers which consume them
    * by name.
    *
-   * This is an alpha field and requires enabling the
-   * DynamicResourceAllocation feature gate.
+   * This is a stable field but requires that the
+   * DynamicResourceAllocation feature gate is enabled.
    *
    * This field is immutable.
    *
@@ -16053,6 +20057,24 @@ export interface PoolerSpecTemplateSpec {
    * @schema PoolerSpecTemplateSpec#schedulingGates
    */
   readonly schedulingGates?: PoolerSpecTemplateSpecSchedulingGates[];
+
+  /**
+   * SchedulingGroup provides a reference to the immediate scheduling runtime
+   * grouping object that this Pod belongs to.
+   * This field is used by the scheduler to identify the group and apply the
+   * correct group scheduling policies. The association with a group also
+   * impacts other lifecycle aspects of a Pod that are relevant in a wider context
+   * of scheduling like preemption, resource attachment, etc. If not specified,
+   * the Pod is treated as a single unit in all of these aspects.
+   * The group object referenced by this field may not exist at the time the
+   * Pod is created.
+   * This field is immutable, but a group object with the same name may be
+   * recreated with different policies. Doing this during pod scheduling
+   * may result in the placement not conforming to the expected policies.
+   *
+   * @schema PoolerSpecTemplateSpec#schedulingGroup
+   */
+  readonly schedulingGroup?: PoolerSpecTemplateSpecSchedulingGroup;
 
   /**
    * SecurityContext holds pod-level security attributes and common container settings.
@@ -16166,6 +20188,7 @@ export function toJson_PoolerSpecTemplateSpec(obj: PoolerSpecTemplateSpec | unde
     'dnsPolicy': obj.dnsPolicy,
     'enableServiceLinks': obj.enableServiceLinks,
     'ephemeralContainers': obj.ephemeralContainers?.map(y => toJson_PoolerSpecTemplateSpecEphemeralContainers(y)),
+    'evictionResponders': obj.evictionResponders?.map(y => toJson_PoolerSpecTemplateSpecEvictionResponders(y)),
     'hostAliases': obj.hostAliases?.map(y => toJson_PoolerSpecTemplateSpecHostAliases(y)),
     'hostIPC': obj.hostIpc,
     'hostNetwork': obj.hostNetwork,
@@ -16189,6 +20212,7 @@ export function toJson_PoolerSpecTemplateSpec(obj: PoolerSpecTemplateSpec | unde
     'runtimeClassName': obj.runtimeClassName,
     'schedulerName': obj.schedulerName,
     'schedulingGates': obj.schedulingGates?.map(y => toJson_PoolerSpecTemplateSpecSchedulingGates(y)),
+    'schedulingGroup': toJson_PoolerSpecTemplateSpecSchedulingGroup(obj.schedulingGroup),
     'securityContext': toJson_PoolerSpecTemplateSpecSecurityContext(obj.securityContext),
     'serviceAccount': obj.serviceAccount,
     'serviceAccountName': obj.serviceAccountName,
@@ -16631,6 +20655,7 @@ export interface PoolerSpecTemplateSpecContainers {
 
   /**
    * Resources resize policy for the container.
+   * This field cannot be set on ephemeral containers.
    *
    * @schema PoolerSpecTemplateSpecContainers#resizePolicy
    */
@@ -17187,6 +21212,60 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainers(obj: PoolerSpec
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * EvictionResponder allows you to specify the responder reacting to an Eviction.
+ * Responders should observe and communicate through the Eviction Resource API to help with
+ * the graceful eviction of a target (e.g. termination of a pod).
+ *
+ * @schema PoolerSpecTemplateSpecEvictionResponders
+ */
+export interface PoolerSpecTemplateSpecEvictionResponders {
+  /**
+   * name allows you to identify the responder responding to the Eviction.
+   *
+   * It must be a valid domain-prefixed key (such as "acme.io/foo").
+   * Domain names *.k8s.io and *.kubernetes.io are reserved.
+   * This field must be unique for each responder.
+   * This field is required.
+   *
+   * @schema PoolerSpecTemplateSpecEvictionResponders#name
+   */
+  readonly name: string;
+
+  /**
+   * priority for this responder. Higher priorities are selected first by the evictionrequest-controller.
+   * If there are responders with the same priority, the responder whose domain name comes first in the
+   * alphabetical higher domain order, will be picked. This means that the top domain labels are compared
+   * alphabetically first, followed by the lower domain labels. The key is compared last.
+   *
+   * The responder that is the managing controller of the pod should set the value of
+   * this field to 10000 to allow both for preemption or fallback registration by other
+   * responders.
+   *
+   * The minimum value is 0 and the maximum value is 100000.
+   * The interval 0-999 is reserved for responders with *.k8s.io suffix.
+   * This field is required.
+   *
+   * @schema PoolerSpecTemplateSpecEvictionResponders#priority
+   */
+  readonly priority: number;
+}
+
+/**
+ * Converts an object of type 'PoolerSpecTemplateSpecEvictionResponders' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_PoolerSpecTemplateSpecEvictionResponders(obj: PoolerSpecTemplateSpecEvictionResponders | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'name': obj.name,
+    'priority': obj.priority,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * HostAlias holds the mapping between IP and hostnames that will be injected as an entry in the
  * pod's hosts file.
  *
@@ -17384,6 +21463,7 @@ export interface PoolerSpecTemplateSpecInitContainers {
 
   /**
    * Resources resize policy for the container.
+   * This field cannot be set on ephemeral containers.
    *
    * @schema PoolerSpecTemplateSpecInitContainers#resizePolicy
    */
@@ -17695,6 +21775,14 @@ export function toJson_PoolerSpecTemplateSpecReadinessGates(obj: PoolerSpecTempl
  * It adds a name to it that uniquely identifies the ResourceClaim inside the Pod.
  * Containers that need access to the ResourceClaim reference it with this name.
  *
+ * When the DRAWorkloadResourceClaims feature gate is enabled and this Pod
+ * belongs to a PodGroup, a PodResourceClaim is matched to a
+ * PodGroupResourceClaim if all of their fields are equal (Name,
+ * ResourceClaimName, and ResourceClaimTemplateName). A matched claim references
+ * a single ResourceClaim shared across all Pods in the PodGroup, reserved for
+ * the PodGroup in ResourceClaimStatus.ReservedFor rather than for individual
+ * Pods.
+ *
  * @schema PoolerSpecTemplateSpecResourceClaims
  */
 export interface PoolerSpecTemplateSpecResourceClaims {
@@ -17726,6 +21814,16 @@ export interface PoolerSpecTemplateSpecResourceClaims {
    * will also be deleted. The pod name and resource name, along with a
    * generated component, will be used to form a unique name for the
    * ResourceClaim, which will be recorded in pod.status.resourceClaimStatuses.
+   *
+   * When the DRAWorkloadResourceClaims feature gate is enabled and the pod
+   * belongs to a PodGroup that defines a PodGroupResourceClaim with the same
+   * Name and ResourceClaimTemplateName, this PodResourceClaim resolves to the
+   * ResourceClaim generated for the PodGroup. All pods in the group that
+   * define an equivalent PodResourceClaim matching the
+   * PodGroupResourceClaim's Name and ResourceClaimTemplateName share the same
+   * generated ResourceClaim. ResourceClaims generated for a PodGroup are
+   * owned by the PodGroup and their lifecycles are tied to the PodGroup
+   * instead of any individual pod.
    *
    * This field is immutable and no changes will be made to the
    * corresponding ResourceClaim by the control plane after creating the
@@ -17847,6 +21945,47 @@ export function toJson_PoolerSpecTemplateSpecSchedulingGates(obj: PoolerSpecTemp
 /* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
 
 /**
+ * SchedulingGroup provides a reference to the immediate scheduling runtime
+ * grouping object that this Pod belongs to.
+ * This field is used by the scheduler to identify the group and apply the
+ * correct group scheduling policies. The association with a group also
+ * impacts other lifecycle aspects of a Pod that are relevant in a wider context
+ * of scheduling like preemption, resource attachment, etc. If not specified,
+ * the Pod is treated as a single unit in all of these aspects.
+ * The group object referenced by this field may not exist at the time the
+ * Pod is created.
+ * This field is immutable, but a group object with the same name may be
+ * recreated with different policies. Doing this during pod scheduling
+ * may result in the placement not conforming to the expected policies.
+ *
+ * @schema PoolerSpecTemplateSpecSchedulingGroup
+ */
+export interface PoolerSpecTemplateSpecSchedulingGroup {
+  /**
+   * PodGroupName specifies the name of the standalone PodGroup object
+   * that represents the runtime instance of this group.
+   * Must be a DNS subdomain.
+   *
+   * @schema PoolerSpecTemplateSpecSchedulingGroup#podGroupName
+   */
+  readonly podGroupName?: string;
+}
+
+/**
+ * Converts an object of type 'PoolerSpecTemplateSpecSchedulingGroup' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_PoolerSpecTemplateSpecSchedulingGroup(obj: PoolerSpecTemplateSpecSchedulingGroup | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'podGroupName': obj.podGroupName,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
  * SecurityContext holds pod-level security attributes and common container settings.
  * Optional: Defaults to empty.  See type description for default values of each field.
  *
@@ -17942,11 +22081,8 @@ export interface PoolerSpecTemplateSpecSecurityContext {
    * Eligible volumes are in-tree FibreChannel and iSCSI volumes, and all CSI volumes
    * whose CSI driver announces SELinux support by setting spec.seLinuxMount: true in their
    * CSIDriver instance. Other volumes are always re-labelled recursively.
-   * "MountOption" value is allowed only when SELinuxMount feature gate is enabled.
    *
-   * If not specified and SELinuxMount feature gate is enabled, "MountOption" is used.
-   * If not specified and SELinuxMount feature gate is disabled, "MountOption" is used for ReadWriteOncePod volumes
-   * and "Recursive" for all other volumes.
+   * If not specified, "MountOption" is used.
    *
    * This field affects only Pods that have SELinux label set, either in PodSecurityContext or in SecurityContext of all containers.
    *
@@ -18074,9 +22210,10 @@ export interface PoolerSpecTemplateSpecTolerations {
 
   /**
    * Operator represents a key's relationship to the value.
-   * Valid operators are Exists and Equal. Defaults to Equal.
+   * Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
    * Exists is equivalent to wildcard for value, so that a pod can
    * tolerate all taints of a particular category.
+   * Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
    *
    * @default Equal.
    * @schema PoolerSpecTemplateSpecTolerations#operator
@@ -18474,7 +22611,7 @@ export interface PoolerSpecTemplateSpecVolumes {
    * A failure to resolve or pull the image during pod startup will block containers from starting and may add significant latency. Failures will be retried using normal volume backoff and will be reported on the pod reason and message.
    * The types of objects that may be mounted by this volume are defined by the container runtime implementation on a host machine and at minimum must include all valid types supported by the container image field.
    * The OCI object gets mounted in a single directory (spec.containers[*].volumeMounts.mountPath) by merging the manifest layers in the same way as for container images.
-   * The volume will be mounted read-only (ro) and non-executable files (noexec).
+   * The volume will be mounted read-only (ro).
    * Sub path mounts for containers are not supported (spec.containers[*].volumeMounts.subpath) before 1.33.
    * The field spec.securityContext.fsGroupChangePolicy has no effect on this volume type.
    *
@@ -18528,8 +22665,7 @@ export interface PoolerSpecTemplateSpecVolumes {
   /**
    * portworxVolume represents a portworx volume attached and mounted on kubelets host machine.
    * Deprecated: PortworxVolume is deprecated. All operations for the in-tree portworxVolume type
-   * are redirected to the pxd.portworx.com CSI driver when the CSIMigrationPortworx feature-gate
-   * is on.
+   * are redirected to the pxd.portworx.com CSI driver.
    *
    * @schema PoolerSpecTemplateSpecVolumes#portworxVolume
    */
@@ -19493,7 +23629,6 @@ export interface PoolerSpecTemplateSpecContainersSecurityContext {
    * procMount denotes the type of proc mount to use for the containers.
    * The default value is Default which uses the container runtime defaults for
    * readonly paths and masked paths.
-   * This requires the ProcMountType feature flag to be enabled.
    * Note that this field cannot be set when spec.os.name is windows.
    *
    * @schema PoolerSpecTemplateSpecContainersSecurityContext#procMount
@@ -19770,8 +23905,19 @@ export function toJson_PoolerSpecTemplateSpecContainersVolumeDevices(obj: Pooler
  */
 export interface PoolerSpecTemplateSpecContainersVolumeMounts {
   /**
-   * Path within the container at which the volume should be mounted.  Must
-   * not contain ':'.
+   * bindMountOptions is the list of additional bind mount options to apply when
+   * mounting this volume into the container. Allowed values are noexec,
+   * nodev, and nosuid. These are Linux mount options and have no effect on
+   * Windows nodes.
+   * This field is not supported with image volumes.
+   * This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+   *
+   * @schema PoolerSpecTemplateSpecContainersVolumeMounts#bindMountOptions
+   */
+  readonly bindMountOptions?: string[];
+
+  /**
+   * Path within the container at which the volume should be mounted.
    *
    * @schema PoolerSpecTemplateSpecContainersVolumeMounts#mountPath
    */
@@ -19855,6 +24001,7 @@ export interface PoolerSpecTemplateSpecContainersVolumeMounts {
 export function toJson_PoolerSpecTemplateSpecContainersVolumeMounts(obj: PoolerSpecTemplateSpecContainersVolumeMounts | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'bindMountOptions': obj.bindMountOptions?.map(y => y),
     'mountPath': obj.mountPath,
     'mountPropagation': obj.mountPropagation,
     'name': obj.name,
@@ -20552,7 +24699,6 @@ export interface PoolerSpecTemplateSpecEphemeralContainersSecurityContext {
    * procMount denotes the type of proc mount to use for the containers.
    * The default value is Default which uses the container runtime defaults for
    * readonly paths and masked paths.
-   * This requires the ProcMountType feature flag to be enabled.
    * Note that this field cannot be set when spec.os.name is windows.
    *
    * @schema PoolerSpecTemplateSpecEphemeralContainersSecurityContext#procMount
@@ -20823,8 +24969,19 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersVolumeDevices(ob
  */
 export interface PoolerSpecTemplateSpecEphemeralContainersVolumeMounts {
   /**
-   * Path within the container at which the volume should be mounted.  Must
-   * not contain ':'.
+   * bindMountOptions is the list of additional bind mount options to apply when
+   * mounting this volume into the container. Allowed values are noexec,
+   * nodev, and nosuid. These are Linux mount options and have no effect on
+   * Windows nodes.
+   * This field is not supported with image volumes.
+   * This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersVolumeMounts#bindMountOptions
+   */
+  readonly bindMountOptions?: string[];
+
+  /**
+   * Path within the container at which the volume should be mounted.
    *
    * @schema PoolerSpecTemplateSpecEphemeralContainersVolumeMounts#mountPath
    */
@@ -20908,6 +25065,7 @@ export interface PoolerSpecTemplateSpecEphemeralContainersVolumeMounts {
 export function toJson_PoolerSpecTemplateSpecEphemeralContainersVolumeMounts(obj: PoolerSpecTemplateSpecEphemeralContainersVolumeMounts | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'bindMountOptions': obj.bindMountOptions?.map(y => y),
     'mountPath': obj.mountPath,
     'mountPropagation': obj.mountPropagation,
     'name': obj.name,
@@ -21577,7 +25735,6 @@ export interface PoolerSpecTemplateSpecInitContainersSecurityContext {
    * procMount denotes the type of proc mount to use for the containers.
    * The default value is Default which uses the container runtime defaults for
    * readonly paths and masked paths.
-   * This requires the ProcMountType feature flag to be enabled.
    * Note that this field cannot be set when spec.os.name is windows.
    *
    * @schema PoolerSpecTemplateSpecInitContainersSecurityContext#procMount
@@ -21854,8 +26011,19 @@ export function toJson_PoolerSpecTemplateSpecInitContainersVolumeDevices(obj: Po
  */
 export interface PoolerSpecTemplateSpecInitContainersVolumeMounts {
   /**
-   * Path within the container at which the volume should be mounted.  Must
-   * not contain ':'.
+   * bindMountOptions is the list of additional bind mount options to apply when
+   * mounting this volume into the container. Allowed values are noexec,
+   * nodev, and nosuid. These are Linux mount options and have no effect on
+   * Windows nodes.
+   * This field is not supported with image volumes.
+   * This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersVolumeMounts#bindMountOptions
+   */
+  readonly bindMountOptions?: string[];
+
+  /**
+   * Path within the container at which the volume should be mounted.
    *
    * @schema PoolerSpecTemplateSpecInitContainersVolumeMounts#mountPath
    */
@@ -21939,6 +26107,7 @@ export interface PoolerSpecTemplateSpecInitContainersVolumeMounts {
 export function toJson_PoolerSpecTemplateSpecInitContainersVolumeMounts(obj: PoolerSpecTemplateSpecInitContainersVolumeMounts | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'bindMountOptions': obj.bindMountOptions?.map(y => y),
     'mountPath': obj.mountPath,
     'mountPropagation': obj.mountPropagation,
     'name': obj.name,
@@ -22650,6 +26819,15 @@ export interface PoolerSpecTemplateSpecVolumesConfigMap {
   readonly defaultMode?: number;
 
   /**
+   * defaultUser is Optional: The owner UID of the created files by default.
+   * The defaultUser field is only used as a fallback when the item-level user field is unset.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesConfigMap#defaultUser
+   */
+  readonly defaultUser?: number;
+
+  /**
    * items if unspecified, each key-value pair in the Data field of the referenced
    * ConfigMap will be projected into the volume as a file whose name is the
    * key and content is the value. If specified, the listed keys will be
@@ -22689,6 +26867,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesConfigMap(obj: PoolerSpecTem
   if (obj === undefined) { return undefined; }
   const result = {
     'defaultMode': obj.defaultMode,
+    'defaultUser': obj.defaultUser,
     'items': obj.items?.map(y => toJson_PoolerSpecTemplateSpecVolumesConfigMapItems(y)),
     'name': obj.name,
     'optional': obj.optional,
@@ -22790,6 +26969,15 @@ export interface PoolerSpecTemplateSpecVolumesDownwardApi {
   readonly defaultMode?: number;
 
   /**
+   * defaultUser is Optional: The owner UID of the created files by default.
+   * The defaultUser field is only used as a fallback when the item-level user field is unset.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesDownwardApi#defaultUser
+   */
+  readonly defaultUser?: number;
+
+  /**
    * Items is a list of downward API volume file
    *
    * @schema PoolerSpecTemplateSpecVolumesDownwardApi#items
@@ -22805,6 +26993,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesDownwardApi(obj: PoolerSpecT
   if (obj === undefined) { return undefined; }
   const result = {
     'defaultMode': obj.defaultMode,
+    'defaultUser': obj.defaultUser,
     'items': obj.items?.map(y => toJson_PoolerSpecTemplateSpecVolumesDownwardApiItems(y)),
   };
   // filter undefined values
@@ -22830,6 +27019,20 @@ export interface PoolerSpecTemplateSpecVolumesEmptyDir {
   readonly medium?: string;
 
   /**
+   * mode specifies the permission bits for the emptyDir directory, in numeric
+   * notation (e.g., 0755, 01777). Must be a value between 0000 and 01777.
+   * If not specified, defaults to 0777.
+   * This might be in conflict with other options that affect the file
+   * mode, like fsGroup. If fsGroup is specified, the fsGroup permissions
+   * will override the mode specified here.
+   * This field has no effect on Windows.
+   * This field is alpha and requires EmptyDirVolumeMode featuregate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesEmptyDir#mode
+   */
+  readonly mode?: number;
+
+  /**
    * sizeLimit is the total amount of local storage required for this EmptyDir volume.
    * The size limit is also applicable for memory medium.
    * The maximum usage on memory medium EmptyDir would be the minimum value between
@@ -22850,6 +27053,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesEmptyDir(obj: PoolerSpecTemp
   if (obj === undefined) { return undefined; }
   const result = {
     'medium': obj.medium,
+    'mode': obj.mode,
     'sizeLimit': obj.sizeLimit?.value,
   };
   // filter undefined values
@@ -23323,7 +27527,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesHostPath(obj: PoolerSpecTemp
  * A failure to resolve or pull the image during pod startup will block containers from starting and may add significant latency. Failures will be retried using normal volume backoff and will be reported on the pod reason and message.
  * The types of objects that may be mounted by this volume are defined by the container runtime implementation on a host machine and at minimum must include all valid types supported by the container image field.
  * The OCI object gets mounted in a single directory (spec.containers[*].volumeMounts.mountPath) by merging the manifest layers in the same way as for container images.
- * The volume will be mounted read-only (ro) and non-executable files (noexec).
+ * The volume will be mounted read-only (ro).
  * Sub path mounts for containers are not supported (spec.containers[*].volumeMounts.subpath) before 1.33.
  * The field spec.securityContext.fsGroupChangePolicy has no effect on this volume type.
  *
@@ -23623,8 +27827,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesPhotonPersistentDisk(obj: Po
 /**
  * portworxVolume represents a portworx volume attached and mounted on kubelets host machine.
  * Deprecated: PortworxVolume is deprecated. All operations for the in-tree portworxVolume type
- * are redirected to the pxd.portworx.com CSI driver when the CSIMigrationPortworx feature-gate
- * is on.
+ * are redirected to the pxd.portworx.com CSI driver.
  *
  * @schema PoolerSpecTemplateSpecVolumesPortworxVolume
  */
@@ -23689,6 +27892,15 @@ export interface PoolerSpecTemplateSpecVolumesProjected {
   readonly defaultMode?: number;
 
   /**
+   * defaultUser is Optional: The owner UID of the created files by default.
+   * The defaultUser field is only used as a fallback when the item-level user field is unset.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesProjected#defaultUser
+   */
+  readonly defaultUser?: number;
+
+  /**
    * sources is the list of volume projections. Each entry in this list
    * handles one source.
    *
@@ -23705,6 +27917,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesProjected(obj: PoolerSpecTem
   if (obj === undefined) { return undefined; }
   const result = {
     'defaultMode': obj.defaultMode,
+    'defaultUser': obj.defaultUser,
     'sources': obj.sources?.map(y => toJson_PoolerSpecTemplateSpecVolumesProjectedSources(y)),
   };
   // filter undefined values
@@ -24029,6 +28242,15 @@ export interface PoolerSpecTemplateSpecVolumesSecret {
   readonly defaultMode?: number;
 
   /**
+   * defaultUser is Optional: The owner UID of the created files by default.
+   * The defaultUser field is only used as a fallback when the item-level user field is unset.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesSecret#defaultUser
+   */
+  readonly defaultUser?: number;
+
+  /**
    * items If unspecified, each key-value pair in the Data field of the referenced
    * Secret will be projected into the volume as a file whose name is the
    * key and content is the value. If specified, the listed keys will be
@@ -24065,6 +28287,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesSecret(obj: PoolerSpecTempla
   if (obj === undefined) { return undefined; }
   const result = {
     'defaultMode': obj.defaultMode,
+    'defaultUser': obj.defaultUser,
     'items': obj.items?.map(y => toJson_PoolerSpecTemplateSpecVolumesSecretItems(y)),
     'optional': obj.optional,
     'secretName': obj.secretName,
@@ -24843,6 +29066,16 @@ export function toJson_PoolerSpecTemplateSpecContainersLivenessProbeExec(obj: Po
  */
 export interface PoolerSpecTemplateSpecContainersLivenessProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecContainersLivenessProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecContainersLivenessProbeGrpc#port
@@ -24867,6 +29100,7 @@ export interface PoolerSpecTemplateSpecContainersLivenessProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecContainersLivenessProbeGrpc(obj: PoolerSpecTemplateSpecContainersLivenessProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -24913,6 +29147,14 @@ export interface PoolerSpecTemplateSpecContainersLivenessProbeHttpGet {
   readonly port: PoolerSpecTemplateSpecContainersLivenessProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecContainersLivenessProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -24933,6 +29175,7 @@ export function toJson_PoolerSpecTemplateSpecContainersLivenessProbeHttpGet(obj:
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecContainersLivenessProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -25017,6 +29260,16 @@ export function toJson_PoolerSpecTemplateSpecContainersReadinessProbeExec(obj: P
  */
 export interface PoolerSpecTemplateSpecContainersReadinessProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecContainersReadinessProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecContainersReadinessProbeGrpc#port
@@ -25041,6 +29294,7 @@ export interface PoolerSpecTemplateSpecContainersReadinessProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecContainersReadinessProbeGrpc(obj: PoolerSpecTemplateSpecContainersReadinessProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -25087,6 +29341,14 @@ export interface PoolerSpecTemplateSpecContainersReadinessProbeHttpGet {
   readonly port: PoolerSpecTemplateSpecContainersReadinessProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecContainersReadinessProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -25107,6 +29369,7 @@ export function toJson_PoolerSpecTemplateSpecContainersReadinessProbeHttpGet(obj
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecContainersReadinessProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -25552,6 +29815,16 @@ export function toJson_PoolerSpecTemplateSpecContainersStartupProbeExec(obj: Poo
  */
 export interface PoolerSpecTemplateSpecContainersStartupProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecContainersStartupProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecContainersStartupProbeGrpc#port
@@ -25576,6 +29849,7 @@ export interface PoolerSpecTemplateSpecContainersStartupProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecContainersStartupProbeGrpc(obj: PoolerSpecTemplateSpecContainersStartupProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -25622,6 +29896,14 @@ export interface PoolerSpecTemplateSpecContainersStartupProbeHttpGet {
   readonly port: PoolerSpecTemplateSpecContainersStartupProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecContainersStartupProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -25642,6 +29924,7 @@ export function toJson_PoolerSpecTemplateSpecContainersStartupProbeHttpGet(obj: 
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecContainersStartupProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -25988,6 +30271,16 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersLivenessProbeExe
  */
 export interface PoolerSpecTemplateSpecEphemeralContainersLivenessProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersLivenessProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecEphemeralContainersLivenessProbeGrpc#port
@@ -26012,6 +30305,7 @@ export interface PoolerSpecTemplateSpecEphemeralContainersLivenessProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecEphemeralContainersLivenessProbeGrpc(obj: PoolerSpecTemplateSpecEphemeralContainersLivenessProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -26058,6 +30352,14 @@ export interface PoolerSpecTemplateSpecEphemeralContainersLivenessProbeHttpGet {
   readonly port: PoolerSpecTemplateSpecEphemeralContainersLivenessProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersLivenessProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -26078,6 +30380,7 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersLivenessProbeHtt
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecEphemeralContainersLivenessProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -26162,6 +30465,16 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersReadinessProbeEx
  */
 export interface PoolerSpecTemplateSpecEphemeralContainersReadinessProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersReadinessProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecEphemeralContainersReadinessProbeGrpc#port
@@ -26186,6 +30499,7 @@ export interface PoolerSpecTemplateSpecEphemeralContainersReadinessProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecEphemeralContainersReadinessProbeGrpc(obj: PoolerSpecTemplateSpecEphemeralContainersReadinessProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -26232,6 +30546,14 @@ export interface PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHttpGet 
   readonly port: PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -26252,6 +30574,7 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHt
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecEphemeralContainersReadinessProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -26697,6 +31020,16 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersStartupProbeExec
  */
 export interface PoolerSpecTemplateSpecEphemeralContainersStartupProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersStartupProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecEphemeralContainersStartupProbeGrpc#port
@@ -26721,6 +31054,7 @@ export interface PoolerSpecTemplateSpecEphemeralContainersStartupProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecEphemeralContainersStartupProbeGrpc(obj: PoolerSpecTemplateSpecEphemeralContainersStartupProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -26767,6 +31101,14 @@ export interface PoolerSpecTemplateSpecEphemeralContainersStartupProbeHttpGet {
   readonly port: PoolerSpecTemplateSpecEphemeralContainersStartupProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersStartupProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -26787,6 +31129,7 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersStartupProbeHttp
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecEphemeralContainersStartupProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -27133,6 +31476,16 @@ export function toJson_PoolerSpecTemplateSpecInitContainersLivenessProbeExec(obj
  */
 export interface PoolerSpecTemplateSpecInitContainersLivenessProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersLivenessProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecInitContainersLivenessProbeGrpc#port
@@ -27157,6 +31510,7 @@ export interface PoolerSpecTemplateSpecInitContainersLivenessProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecInitContainersLivenessProbeGrpc(obj: PoolerSpecTemplateSpecInitContainersLivenessProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -27203,6 +31557,14 @@ export interface PoolerSpecTemplateSpecInitContainersLivenessProbeHttpGet {
   readonly port: PoolerSpecTemplateSpecInitContainersLivenessProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersLivenessProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -27223,6 +31585,7 @@ export function toJson_PoolerSpecTemplateSpecInitContainersLivenessProbeHttpGet(
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecInitContainersLivenessProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -27307,6 +31670,16 @@ export function toJson_PoolerSpecTemplateSpecInitContainersReadinessProbeExec(ob
  */
 export interface PoolerSpecTemplateSpecInitContainersReadinessProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersReadinessProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecInitContainersReadinessProbeGrpc#port
@@ -27331,6 +31704,7 @@ export interface PoolerSpecTemplateSpecInitContainersReadinessProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecInitContainersReadinessProbeGrpc(obj: PoolerSpecTemplateSpecInitContainersReadinessProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -27377,6 +31751,14 @@ export interface PoolerSpecTemplateSpecInitContainersReadinessProbeHttpGet {
   readonly port: PoolerSpecTemplateSpecInitContainersReadinessProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersReadinessProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -27397,6 +31779,7 @@ export function toJson_PoolerSpecTemplateSpecInitContainersReadinessProbeHttpGet
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecInitContainersReadinessProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -27842,6 +32225,16 @@ export function toJson_PoolerSpecTemplateSpecInitContainersStartupProbeExec(obj:
  */
 export interface PoolerSpecTemplateSpecInitContainersStartupProbeGrpc {
   /**
+   * mode specifies the connection mode for the gRPC health probe.
+   * Set to "TLS" to use TLS without certificate verification.
+   * Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+   * If not specified, the probe uses a plaintext (insecure) connection.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersStartupProbeGrpc#mode
+   */
+  readonly mode?: string;
+
+  /**
    * Port number of the gRPC service. Number must be in the range 1 to 65535.
    *
    * @schema PoolerSpecTemplateSpecInitContainersStartupProbeGrpc#port
@@ -27866,6 +32259,7 @@ export interface PoolerSpecTemplateSpecInitContainersStartupProbeGrpc {
 export function toJson_PoolerSpecTemplateSpecInitContainersStartupProbeGrpc(obj: PoolerSpecTemplateSpecInitContainersStartupProbeGrpc | undefined): Record<string, any> | undefined {
   if (obj === undefined) { return undefined; }
   const result = {
+    'mode': obj.mode,
     'port': obj.port,
     'service': obj.service,
   };
@@ -27912,6 +32306,14 @@ export interface PoolerSpecTemplateSpecInitContainersStartupProbeHttpGet {
   readonly port: PoolerSpecTemplateSpecInitContainersStartupProbeHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersStartupProbeHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -27932,6 +32334,7 @@ export function toJson_PoolerSpecTemplateSpecInitContainersStartupProbeHttpGet(o
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecInitContainersStartupProbeHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -28126,6 +32529,15 @@ export interface PoolerSpecTemplateSpecVolumesConfigMapItems {
    * @schema PoolerSpecTemplateSpecVolumesConfigMapItems#path
    */
   readonly path: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesConfigMapItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -28138,6 +32550,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesConfigMapItems(obj: PoolerSp
     'key': obj.key,
     'mode': obj.mode,
     'path': obj.path,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -28219,6 +32632,15 @@ export interface PoolerSpecTemplateSpecVolumesDownwardApiItems {
    * @schema PoolerSpecTemplateSpecVolumesDownwardApiItems#resourceFieldRef
    */
   readonly resourceFieldRef?: PoolerSpecTemplateSpecVolumesDownwardApiItemsResourceFieldRef;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesDownwardApiItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -28232,6 +32654,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesDownwardApiItems(obj: Pooler
     'mode': obj.mode,
     'path': obj.path,
     'resourceFieldRef': toJson_PoolerSpecTemplateSpecVolumesDownwardApiItemsResourceFieldRef(obj.resourceFieldRef),
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -28605,6 +33028,15 @@ export interface PoolerSpecTemplateSpecVolumesSecretItems {
    * @schema PoolerSpecTemplateSpecVolumesSecretItems#path
    */
   readonly path: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesSecretItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -28617,6 +33049,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesSecretItems(obj: PoolerSpecT
     'key': obj.key,
     'mode': obj.mode,
     'path': obj.path,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -29087,7 +33520,8 @@ export function toJson_PoolerSpecTemplateSpecAffinityPodAntiAffinityRequiredDuri
  */
 export interface PoolerSpecTemplateSpecContainersEnvValueFromConfigMapKeyRef {
   /**
-   * The key to select.
+   * The key to select from the ConfigMap's Data field.
+   * Keys in the BinaryData field are not currently propagated to container env vars.
    *
    * @schema PoolerSpecTemplateSpecContainersEnvValueFromConfigMapKeyRef#key
    */
@@ -29390,6 +33824,14 @@ export interface PoolerSpecTemplateSpecContainersLifecyclePostStartHttpGet {
   readonly port: PoolerSpecTemplateSpecContainersLifecyclePostStartHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecContainersLifecyclePostStartHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -29410,6 +33852,7 @@ export function toJson_PoolerSpecTemplateSpecContainersLifecyclePostStartHttpGet
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecContainersLifecyclePostStartHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -29555,6 +33998,14 @@ export interface PoolerSpecTemplateSpecContainersLifecyclePreStopHttpGet {
   readonly port: PoolerSpecTemplateSpecContainersLifecyclePreStopHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecContainersLifecyclePreStopHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -29575,6 +34026,7 @@ export function toJson_PoolerSpecTemplateSpecContainersLifecyclePreStopHttpGet(o
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecContainersLifecyclePreStopHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -29876,7 +34328,8 @@ export class PoolerSpecTemplateSpecContainersStartupProbeTcpSocketPort {
  */
 export interface PoolerSpecTemplateSpecEphemeralContainersEnvValueFromConfigMapKeyRef {
   /**
-   * The key to select.
+   * The key to select from the ConfigMap's Data field.
+   * Keys in the BinaryData field are not currently propagated to container env vars.
    *
    * @schema PoolerSpecTemplateSpecEphemeralContainersEnvValueFromConfigMapKeyRef#key
    */
@@ -30179,6 +34632,14 @@ export interface PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartHttp
   readonly port: PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -30199,6 +34660,7 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersLifecyclePostSta
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecEphemeralContainersLifecyclePostStartHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -30344,6 +34806,14 @@ export interface PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopHttpGe
   readonly port: PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -30364,6 +34834,7 @@ export function toJson_PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStop
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecEphemeralContainersLifecyclePreStopHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -30665,7 +35136,8 @@ export class PoolerSpecTemplateSpecEphemeralContainersStartupProbeTcpSocketPort 
  */
 export interface PoolerSpecTemplateSpecInitContainersEnvValueFromConfigMapKeyRef {
   /**
-   * The key to select.
+   * The key to select from the ConfigMap's Data field.
+   * Keys in the BinaryData field are not currently propagated to container env vars.
    *
    * @schema PoolerSpecTemplateSpecInitContainersEnvValueFromConfigMapKeyRef#key
    */
@@ -30968,6 +35440,14 @@ export interface PoolerSpecTemplateSpecInitContainersLifecyclePostStartHttpGet {
   readonly port: PoolerSpecTemplateSpecInitContainersLifecyclePostStartHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersLifecyclePostStartHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -30988,6 +35468,7 @@ export function toJson_PoolerSpecTemplateSpecInitContainersLifecyclePostStartHtt
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecInitContainersLifecyclePostStartHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -31133,6 +35614,14 @@ export interface PoolerSpecTemplateSpecInitContainersLifecyclePreStopHttpGet {
   readonly port: PoolerSpecTemplateSpecInitContainersLifecyclePreStopHttpGetPort;
 
   /**
+   * Protocol selects the wire protocol for the probe connection.
+   * Nil defaults to HTTP/1.1.
+   *
+   * @schema PoolerSpecTemplateSpecInitContainersLifecyclePreStopHttpGet#protocol
+   */
+  readonly protocol?: string;
+
+  /**
    * Scheme to use for connecting to the host.
    * Defaults to HTTP.
    *
@@ -31153,6 +35642,7 @@ export function toJson_PoolerSpecTemplateSpecInitContainersLifecyclePreStopHttpG
     'httpHeaders': obj.httpHeaders?.map(y => toJson_PoolerSpecTemplateSpecInitContainersLifecyclePreStopHttpGetHttpHeaders(y)),
     'path': obj.path,
     'port': obj.port?.value,
+    'protocol': obj.protocol,
     'scheme': obj.scheme,
   };
   // filter undefined values
@@ -31551,8 +36041,8 @@ export interface PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpec {
    * * An existing PVC (PersistentVolumeClaim)
    * If the provisioner or an external controller can support the specified data source,
    * it will create a new volume based on the contents of the specified data source.
-   * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-   * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+   * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+   * copied to dataSource when dataSourceRef.namespace is not specified.
    * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
    *
    * @schema PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpec#dataSource
@@ -31581,7 +36071,6 @@ export interface PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpec {
    * specified.
    * * While dataSource only allows local objects, dataSourceRef allows objects
    * in any namespaces.
-   * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
    * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
    *
    * @schema PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpec#dataSourceRef
@@ -31590,7 +36079,7 @@ export interface PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpec {
 
   /**
    * resources represents the minimum resources the volume should have.
-   * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+   * Users are allowed to specify resource requirements
    * that are lower than previous value but must still be higher than capacity recorded in the
    * status field of the claim.
    * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -31730,6 +36219,15 @@ export interface PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundle
    * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundle#signerName
    */
   readonly signerName?: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrustBundle#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -31744,6 +36242,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesProjectedSourcesClusterTrust
     'optional': obj.optional,
     'path': obj.path,
     'signerName': obj.signerName,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -31951,6 +36450,34 @@ export interface PoolerSpecTemplateSpecVolumesProjectedSourcesPodCertificate {
    * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesPodCertificate#signerName
    */
   readonly signerName: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesPodCertificate#user
+   */
+  readonly user?: number;
+
+  /**
+   * userAnnotations allow pod authors to pass additional information to
+   * the signer implementation.  Kubernetes does not restrict or validate this
+   * metadata in any way.
+   *
+   * These values are copied verbatim into the `spec.unverifiedUserAnnotations` field of
+   * the PodCertificateRequest objects that Kubelet creates.
+   *
+   * Entries are subject to the same validation as object metadata annotations,
+   * with the addition that all keys must be domain-prefixed. No restrictions
+   * are placed on values, except an overall size limitation on the entire field.
+   *
+   * Signers should document the keys and values they support. Signers should
+   * deny requests that contain keys they do not recognize.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesPodCertificate#userAnnotations
+   */
+  readonly userAnnotations?: { [key: string]: string };
 }
 
 /**
@@ -31966,6 +36493,8 @@ export function toJson_PoolerSpecTemplateSpecVolumesProjectedSourcesPodCertifica
     'keyType': obj.keyType,
     'maxExpirationSeconds': obj.maxExpirationSeconds,
     'signerName': obj.signerName,
+    'user': obj.user,
+    'userAnnotations': ((obj.userAnnotations) === undefined) ? undefined : (Object.entries(obj.userAnnotations).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {})),
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -32062,6 +36591,15 @@ export interface PoolerSpecTemplateSpecVolumesProjectedSourcesServiceAccountToke
    * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesServiceAccountToken#path
    */
   readonly path: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesServiceAccountToken#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -32074,6 +36612,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesProjectedSourcesServiceAccou
     'audience': obj.audience,
     'expirationSeconds': obj.expirationSeconds,
     'path': obj.path,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -33146,8 +37685,8 @@ export class PoolerSpecTemplateSpecVolumesDownwardApiItemsResourceFieldRefDiviso
  * * An existing PVC (PersistentVolumeClaim)
  * If the provisioner or an external controller can support the specified data source,
  * it will create a new volume based on the contents of the specified data source.
- * When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
- * and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+ * dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+ * copied to dataSource when dataSourceRef.namespace is not specified.
  * If the namespace is specified, then dataSourceRef will not be copied to dataSource.
  *
  * @schema PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecDataSource
@@ -33215,7 +37754,6 @@ export function toJson_PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplate
  * specified.
  * * While dataSource only allows local objects, dataSourceRef allows objects
  * in any namespaces.
- * (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
  * (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
  *
  * @schema PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplateSpecDataSourceRef
@@ -33273,7 +37811,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesEphemeralVolumeClaimTemplate
 
 /**
  * resources represents the minimum resources the volume should have.
- * If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+ * Users are allowed to specify resource requirements
  * that are lower than previous value but must still be higher than capacity recorded in the
  * status field of the claim.
  * More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -33428,6 +37966,15 @@ export interface PoolerSpecTemplateSpecVolumesProjectedSourcesConfigMapItems {
    * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesConfigMapItems#path
    */
   readonly path: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesConfigMapItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -33440,6 +37987,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesProjectedSourcesConfigMapIte
     'key': obj.key,
     'mode': obj.mode,
     'path': obj.path,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -33485,6 +38033,15 @@ export interface PoolerSpecTemplateSpecVolumesProjectedSourcesDownwardApiItems {
    * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesDownwardApiItems#resourceFieldRef
    */
   readonly resourceFieldRef?: PoolerSpecTemplateSpecVolumesProjectedSourcesDownwardApiItemsResourceFieldRef;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesDownwardApiItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -33498,6 +38055,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesProjectedSourcesDownwardApiI
     'mode': obj.mode,
     'path': obj.path,
     'resourceFieldRef': toJson_PoolerSpecTemplateSpecVolumesProjectedSourcesDownwardApiItemsResourceFieldRef(obj.resourceFieldRef),
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
@@ -33538,6 +38096,15 @@ export interface PoolerSpecTemplateSpecVolumesProjectedSourcesSecretItems {
    * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesSecretItems#path
    */
   readonly path: string;
+
+  /**
+   * user is Optional: The owner UID of the created file.
+   * If specified, the item-level user field takes precedence over defaultUser.
+   * (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+   *
+   * @schema PoolerSpecTemplateSpecVolumesProjectedSourcesSecretItems#user
+   */
+  readonly user?: number;
 }
 
 /**
@@ -33550,6 +38117,7 @@ export function toJson_PoolerSpecTemplateSpecVolumesProjectedSourcesSecretItems(
     'key': obj.key,
     'mode': obj.mode,
     'path': obj.path,
+    'user': obj.user,
   };
   // filter undefined values
   return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
