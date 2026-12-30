@@ -1,54 +1,32 @@
+import { Lazy } from "cdk8s";
 import { Construct } from "constructs";
-import { getOrCreateCertificate } from "../charts/system/certificate-store";
 import { HttpRouteFilter } from "../imports/gateway.envoyproxy.io";
 import {
-	Gateway,
-	GatewaySpecListenersTlsMode,
+	type Gateway,
 	HttpRoute,
+	type HttpRouteSpecParentRefs,
 	HttpRouteSpecRulesFiltersType,
 } from "../imports/gateway.networking.k8s.io";
 import { KubeConfigMap } from "../imports/k8s";
-import { PUBLIC_PORT, type EnvoyGatewayClass } from "./envoy-gateway-class";
+import { namespaceOf } from "../charts/system/namespaces";
 
-export interface LANOnlyFallbackProps {
-	/** Every hostname under it that has no public Gateway gets the page. */
-	domain: string;
-	gatewayClass: EnvoyGatewayClass;
-}
+/** Gateway API's limit on a route's parents. */
+const MAX_PARENTS = 32;
 
 /**
- * The public catch-all: a `*.<domain>` listener on the public port, answering with the "only available on the LAN or
- * via VPN" page. The tunnel sends every hostname here; apps with a public Gateway win, because Envoy prefers exact
- * hostnames to wildcards.
+ * The "only available on the LAN or via VPN" page, for LAN-only apps' public hostnames (`VirtualHost`'s
+ * `lanOnlyPage`). Rendered once: each such app's `public` Gateway is attached to the page's route, which lives here,
+ * next to the filter it uses (a route can only use filters from its own namespace).
  */
 export class LANOnlyFallback extends Construct {
-	gateway: Gateway;
 	body: KubeConfigMap;
 	page: HttpRouteFilter;
-	route: HttpRoute;
+	/** The page's routes: a new one every 32 attached Gateways. */
+	routes: HttpRoute[] = [];
+	private parents: HttpRouteSpecParentRefs[][] = [];
 
-	constructor(scope: Construct, id: string, props: LANOnlyFallbackProps) {
+	constructor(scope: Construct, id: string) {
 		super(scope, id);
-
-		const hostname = `*.${props.domain}`;
-		const listener = "https-catch-all";
-		this.gateway = new Gateway(this, "gateway", {
-			spec: {
-				gatewayClassName: props.gatewayClass.gatewayClass.name,
-				listeners: [
-					{
-						name: listener,
-						hostname,
-						port: PUBLIC_PORT,
-						protocol: "HTTPS",
-						tls: {
-							mode: GatewaySpecListenersTlsMode.TERMINATE,
-							certificateRefs: [getOrCreateCertificate(this, hostname).secretRef],
-						},
-					},
-				],
-			},
-		});
 
 		this.body = new KubeConfigMap(this, "body", { data: { "response.body": PAGE } });
 		this.page = new HttpRouteFilter(this, "page", {
@@ -60,17 +38,38 @@ export class LANOnlyFallback extends Construct {
 				},
 			},
 		});
+	}
 
-		this.route = new HttpRoute(this, "route", {
+	/** The namespace routes attaching to a page Gateway come from: its listeners must allow it. */
+	get namespace(): string {
+		return namespaceOf(this);
+	}
+
+	/**
+	 * Serves the page on every listener of `gateway`, which must allow routes from `namespace`. The whole Gateway is
+	 * the parent, so it should only have page listeners.
+	 */
+	attach(gateway: Gateway) {
+		let parents = this.parents.at(-1);
+		if (!parents || parents.length >= MAX_PARENTS) {
+			parents = [];
+			this.parents.push(parents);
+			this.routes.push(this.createRoute(this.routes.length, parents));
+		}
+		parents.push({
+			name: gateway.name,
+			namespace: namespaceOf(gateway),
+			kind: gateway.kind,
+			group: gateway.apiGroup,
+		});
+	}
+
+	private createRoute(index: number, parents: HttpRouteSpecParentRefs[]) {
+		return new HttpRoute(this, index === 0 ? "route" : `route-${index + 1}`, {
 			spec: {
-				parentRefs: [
-					{
-						name: this.gateway.name,
-						kind: this.gateway.kind,
-						group: this.gateway.apiGroup,
-						sectionName: listener,
-					},
-				],
+				// Filled as Gateways are attached, so resolved at synthesis.
+				parentRefs: Lazy.any({ produce: () => parents }),
+				// No hostnames: every hostname of the attached listeners.
 				rules: [
 					{
 						filters: [

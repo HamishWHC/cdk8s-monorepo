@@ -48,7 +48,7 @@ export class EnvoyGatewayChart extends Chart {
 	 * too: only the tunnel may use it.
 	 */
 	ingressPolicy: CiliumNetworkPolicy;
-	/** The public catch-all: the "LAN or VPN only" page. */
+	/** The "LAN or VPN only" page, which LAN-only apps' public Gateways attach to. */
 	lanOnly: LANOnlyFallback;
 	/** The controller's metrics and every gateway's Envoy's, with `features.monitoring`. */
 	controllerMonitor?: PodMonitor;
@@ -69,10 +69,7 @@ export class EnvoyGatewayChart extends Chart {
 
 		this.gatewayClass = new EnvoyGatewayClass(this, "gateway-class");
 		this.ingressPolicy = this.createIngressPolicy();
-		this.lanOnly = new LANOnlyFallback(this, "lan-only", {
-			domain: getConfig(this).domains.main.domain,
-			gatewayClass: this.gatewayClass,
-		});
+		this.lanOnly = new LANOnlyFallback(this, "lan-only");
 
 		if (getConfig(this).features.monitoring.enable) {
 			this.controllerMonitor = new PodMonitor(this, "controller-monitor", {
