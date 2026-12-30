@@ -16,7 +16,8 @@ Depends on: none
 
 - **HTTP goes through Cloudflare Tunnel.** `cloudflared` in the cluster only connects out, so there's no origin to protect: no open ports, no origin mTLS, no firewall of Cloudflare's IPs.
 - **LAN devices resolve every app hostname, LAN-only or public, to private IPs.** UniFi forwards the homelab's domain to a BIND server in the cluster, which external-dns fills. The homelab holds no UniFi credentials.
-- **Public DNS is a wildcard to the tunnel.** Every name resolves, so public DNS doesn't reveal which apps exist, and LAN-only names reach the "LAN or VPN only" page.
+- **Public DNS has a record per app, no wildcard,** so a typo gets "not found" rather than the LAN-only page. Public apps' records go to the tunnel, and so do LAN-only apps' while `network.lanOnlyPage` is on (the default), so someone outside sees "LAN or VPN only" rather than a DNS error. Records can only be found by guessing or crawling: unlike certificates, they're in no public log.
+- **Cloudflare's edge certificates are wildcard advanced certificates** (Advanced Certificate Manager, about US$10 a month): the free one only covers one level below the zone, and names like `*.lab.home.minerva.cx` go deeper. Wildcards, not Total TLS, whose per-name certificates would list every app in Certificate Transparency logs.
 - **One Envoy, two kinds of Gateway** (`lan` and `public`), not vhosts alone (see below).
 - **LoadBalancer addresses come from Cilium LB IPAM, `192.168.2.32`–`.63`** on the Homelab network (VLAN 2). The gateway has its own one-address pool (`.32`), so guests can be allowed to it alone. DNS follows the addresses from the Gateways' status.
 - **The VPN is NetBird, self-hosted on a VPS**, so Pocket ID groups drive its access policies (JWT group sync), which Headscale can't do. VPN users come out in Trusted, Untrusted or Management (offered by group, chosen on the client), through routing peers on the cluster for now and a dedicated device later.
@@ -41,31 +42,31 @@ Alchemy runs occasionally, by hand for now and on a schedule later. So it owns w
 | Pocket ID as NetBird's identity provider                                              | Alchemy                     | Set once. The client is created in the homelab (pocket-id-operator); its ID and secret reach Alchemy through 1Password |
 | NetBird's `edge`, `monitoring` and `homelab` groups, the `monitoring` → `edge` policy | Alchemy                     | Belong to the VPS, and aren't Pocket ID groups, so code can create them                                                |
 | A NetBird service user and token for the homelab                                      | Alchemy                     | So the homelab never holds the Droplet's bootstrap token. Written to 1Password                                         |
-| Cloudflare tunnel                                                                     | Alchemy                     | Created once and rarely changed. Its token is written to 1Password for `cloudflared`                                   |
-| Public DNS (the wildcard, `netbird.<domain>`)                                         | homelab, external-dns       | Records follow the Gateways; the wildcard's target is the tunnel                                                       |
+| Cloudflare tunnel                                                                     | Alchemy                     | Created once and rarely changed. The deploy script writes its token and ID to 1Password                                |
+| Public DNS (app records, `netbird.<domain>`)                                          | homelab, external-dns       | Records follow the apps (`VirtualHost`'s DNSEndpoints); their target is the tunnel, from 1Password                     |
 | Networks and access policies from Pocket ID groups                                    | homelab, a small reconciler | Change when groups change; generated from `IdPGroup`                                                                   |
 | Setup keys for the routing peers and Prometheus                                       | homelab, NetBird's operator | Land straight in Kubernetes Secrets                                                                                    |
 | Routing peers' nameservers                                                            | homelab, the reconciler     | The peers are in the cluster for now; they may move with them to the dedicated device                                  |
 
-**1Password in between:** Alchemy writes the tunnel's token and the homelab's NetBird token, and reads the Pocket ID client that the homelab pushes. Alchemy's 1Password package only reads, so a small custom resource writes items with 1Password's SDK. The Droplet writes one item, its own NetBird token, at first boot (see Bootstrap).
+**1Password in between:** the stack outputs what the cluster needs (the tunnel's token and ID, later the homelab's NetBird token), and apps/edge's deploy script (`pnpm run deploy`) writes it to 1Password after `alchemy deploy`, with the homelab's service account from secretspec. Alchemy reads the Pocket ID client that the homelab pushes. The Droplet writes one item, its own NetBird token, at first boot (see Bootstrap).
 
 ### One Envoy, two Gateways per public app
 
-Vhost routing alone is only safe if the tunnel forwards an explicit list of public hostnames. The LAN-only page needs the reverse, a wildcard that sends _every_ hostname from outside to us. With one listener, that wildcard would let LAN-only apps through.
+Vhost routing alone isn't safe: the tunnel sends LAN-only apps' hostnames to us too (for the LAN-only page), and with one listener per hostname, those would reach the apps.
 
 So there's one Envoy fleet (the one gateway class, `mergeGateways`), with two kinds of Gateway on different ports:
 
-| Gateway  | Port               | Who reaches it                     | Attached apps                 |
-| -------- | ------------------ | ---------------------------------- | ----------------------------- |
-| `lan`    | 443 (80 redirects) | LAN and VPN clients, via UniFi DNS | every app                     |
-| `public` | 8443               | only `cloudflared`                 | public apps, plus a catch-all |
+| Gateway  | Port               | Who reaches it                     | Attached apps                     |
+| -------- | ------------------ | ---------------------------------- | --------------------------------- |
+| `lan`    | 443 (80 redirects) | LAN and VPN clients, via UniFi DNS | every app                         |
+| `public` | 8443               | only `cloudflared`                 | public apps, or the LAN-only page |
 
 - **Routing:** a public app's route attaches to both Gateways, and a LAN-only app's route only to `lan`.
-- **The catch-all** is a listener on `public` for `*.<domain>`, with the wildcard certificate. Its route has no hostnames, and a `directResponse` (Envoy Gateway's `HTTPRouteFilter`) returns the "LAN or VPN only" page. Envoy prefers exact hostnames, so public apps still win.
+- **The LAN-only page:** a LAN-only app with `lanOnlyPage` gets a `public` Gateway (labelled `lan-only-page`) whose listeners only admit routes from `envoy-gateway-system`. `LANOnlyFallback` there has the one page: a ConfigMap, a `directResponse` `HTTPRouteFilter` (403) and a route with no hostnames that lists every page Gateway as a parent (a new route every 32, Gateway API's limit). It's served at the app's own URL, so a refresh after turning on the VPN works.
 - **Only `cloudflared` can reach 8443.** Merged Gateways share one Service, so 8443 would otherwise also be open on the LAN IP. A `CiliumNetworkPolicy` on the Envoy pods allows 8443 only from `cloudflared`'s pods.
     - A Unix socket isn't an option: Envoy can listen on one, but Envoy Gateway and Gateway API don't expose it.
     - The alternative is a second, unmerged gateway class with a ClusterIP Service, at the cost of a second Envoy fleet.
-- **Devices that skip UniFi's DNS** (iCloud Private Relay, DNS-over-HTTPS, Android Private DNS) still work: they reach public apps through the tunnel, and get the LAN-only page for everything else.
+- **Devices that skip UniFi's DNS** (iCloud Private Relay, DNS-over-HTTPS, Android Private DNS) still work: they reach public apps through the tunnel, and get the LAN-only page for LAN-only apps.
 
 ### The gateway's LAN address
 
@@ -91,14 +92,15 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
 ### DNS
 
 - **LAN:** BIND, authoritative for the main domain, at `192.168.2.33` (`network.loadBalancer.dnsAddress`), filled by external-dns 0.24 (chart 1.24) over RFC2136. Both are in `LANDNSChart` (`charts/system/lan-dns.ts`, namespace `lan-dns`).
-    - external-dns reads routes on `lan` Gateways (`--gateway-label-filter` on `VirtualHost`'s `gateway-access` label), which means every app, and writes an A record per hostname, pointing at the address in the Gateway's status. The LAN-only page's catch-all Gateway is unlabelled, so it doesn't become a wildcard record.
+    - external-dns reads routes on `lan` Gateways (`--gateway-label-filter` on `VirtualHost`'s `gateway-access` label), which means every app, and writes an A record per hostname, pointing at the address in the Gateway's status.
     - Updates and zone transfers (external-dns reads its records by transferring the zone) need a TSIG key, generated in the cluster (`GeneratedSecret`, backed up to 1Password in prod). Anything else may only query, and BIND doesn't recurse, so it answers nothing outside the zone.
     - The zone is in memory: it starts empty, and external-dns refills it within about a minute (30 s locally after a restart).
     - One replica: while BIND restarts or the cluster is down, LAN app names don't resolve, but the apps are down then anyway. Secondary servers would fix that if it matters.
     - The image is Canonical's `ubuntu/bind9` (9.20, Ubuntu 26.04), since ISC's is amd64-only and the local cluster is arm64.
     - **Apps stay under the homelab's subdomain** when the base domain changes, so other services in the main zone are untouched. If a name must sit in the main zone, the homelab declares it as a `DNSEndpoint` so BIND knows it too. CoreDNS with etcd could fall through to public DNS instead, but it's two more stateful components.
-- **Public:** a second external-dns, with the Cloudflare provider, on the real cluster only.
-    - It reads the `public` Gateways. The catch-all's `*.<domain>` becomes a proxied wildcard CNAME to the tunnel (`<tunnel ID>.cfargotunnel.com`, from the target annotation, with the tunnel ID in the config).
+- **Public:** a second external-dns (`PublicDNSChart`), with the Cloudflare provider, on clusters with `dns.enable` (the real one).
+    - Its only source is DNSEndpoints: each `VirtualHost` with a `public` Gateway (public apps, and LAN-only ones with the page) creates one for its hostnames, with no target. external-dns gives them `--default-targets`, `<tunnel ID>.cfargotunnel.com`, built in the pod from the `cloudflare-tunnel` item's `tunnelId`, so the ID is only in 1Password. Records are proxied (`--cloudflare-proxied`).
+    - The endpoints say `A`, and become CNAMEs: external-dns 0.24 drops target-less CNAMEs before defaults apply (tested locally), while the default target's type is inferred.
     - `netbird.<domain>` is a DNS-only A record to the reserved IP, from a `DNSEndpoint` (the reserved IP is in the config too).
     - With the homelab down, the records stay in Cloudflare, so the VPN keeps resolving.
     - It uses the existing `cloudflare-token` (cert-manager's, which already edits DNS in that zone), copied into its namespace.
@@ -108,9 +110,10 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
 ### HTTP edge: Cloudflare Tunnel
 
 - **`cloudflared` runs in the cluster**, in its own chart (`cloudflare-tunnel`), with two replicas.
-    - It uses a locally managed config (a ConfigMap): `*.<domain>` → `https://<envoy service>:8443`, with `originServerName` so TLS verifies against the wildcard certificate.
-    - It runs with the tunnel's token (`cloudflared tunnel run --token`), from 1Password, alongside that config.
-- **The tunnel itself** has to be created through Cloudflare's API somewhere. The edge app creates it (Alchemy's `Tunnel`, with `configSrc: "local"`) and writes its token to 1Password, so there's no dashboard step.
+    - It uses a locally managed config (a ConfigMap) with one catch-all rule, `https://<envoy service>:8443`, with `matchSNItoHost`: the request's hostname is the TLS server name, so Envoy picks that hostname's listener, and cloudflared verifies its certificate. Only hostnames with public records reach the tunnel.
+    - It runs with the tunnel's token (`TUNNEL_TOKEN`), from the `cloudflare-tunnel` item (a `SharedSecret`, since the public external-dns reads its `tunnelId`).
+    - A policy lets only Prometheus reach it, for metrics.
+- **The tunnel itself** has to be created through Cloudflare's API somewhere. The edge app creates it (Alchemy's `Tunnel`, with `configSrc: "local"`), and its deploy script writes the token and ID to 1Password (reading them from Alchemy's state, `alchemy state read --reveal`), so there's no dashboard step.
 - **Limits:**
     - Video is against Cloudflare's terms on the free plan, so Jellyfin is used over the VPN.
     - Uploads may be limited to 100 MB per request (unverified).
@@ -184,7 +187,7 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
 - **Secrets:**
     - The DigitalOcean and Cloudflare tokens come from 1Password through secretspec, like the homelab.
     - The VPS's own secrets (NetBird's store encryption key, its owner password, its Pocket ID client secret) shouldn't sit in `userData`, which DigitalOcean's API and metadata service show to anyone with the account or a foothold on the box. Instead, cloud-init has a 1Password service-account token that can only read an `edge` vault, and fetches the rest at boot.
-    - What the cluster needs from the edge (the tunnel's token, the homelab's NetBird token) is written to 1Password for ESO (see "What runs where"). Setup keys come from NetBird's operator in the cluster, so they never pass through 1Password.
+    - What the cluster needs from the edge (the tunnel's token and ID, the homelab's NetBird token) is written to 1Password for ESO by the deploy script (see "What runs where"). Setup keys come from NetBird's operator in the cluster, so they never pass through 1Password.
     - The store encryption key lives only in 1Password: without it NetBird's encrypted user data can't be recovered.
 - **Alchemy state** goes in `Cloudflare.state()`, not in the repo. Alchemy has no DigitalOcean state store. It's created once with `alchemy state bootstrap`; CI fails rather than create it.
 - **Alchemy is still beta** (2.0.0-beta.88, the first release with the DigitalOcean package), with breaking changes in every release. `apps/edge` pins it exactly, with Effect 4.2.
@@ -240,30 +243,35 @@ RootConstruct ("default")
 │  │  └─ l2Policy: CiliumL2AnnouncementPolicy ("l2-announcements")
 │  ├─ envoyGateway: EnvoyGatewayChart
 │  │  ├─ gatewayClass: EnvoyGatewayClass ("gateway-class")
-│  │  ├─ publicPortPolicy: CiliumNetworkPolicy ("public-port")   // 8443 only from cloudflared
-│  │  └─ lanOnly: LANOnlyFallback ("lan-only")    // public catch-all, a custom construct over:
-│  │     ├─ gateway: Gateway ("gateway")           //   *.<domain> on 8443, wildcard certificate
-│  │     ├─ page: HTTPRouteFilter ("page")         //   directResponse, the "LAN or VPN only" page
-│  │     └─ route: HttpRoute ("route")             //   no hostnames, ExtensionRef → page
+│  │  ├─ ingressPolicy: CiliumNetworkPolicy ("ingress")   // 8443 only from cloudflared
+│  │  └─ lanOnly: LANOnlyFallback ("lan-only")    // the LAN-only page, a custom construct over:
+│  │     ├─ body: KubeConfigMap ("body")           //   the page
+│  │     ├─ page: HTTPRouteFilter ("page")         //   directResponse 403
+│  │     └─ routes: HttpRoute ("route", …)         //   no hostnames, ExtensionRef → page; parents: attached page Gateways
 │  ├─ lanDNS: LANDNSChart ("lan-dns")              [ns lan-dns]
 │  │  ├─ tsigKey: GeneratedSecret ("tsig-key")     // external-dns's update key
 │  │  ├─ bind: BindServer ("bind")                 // custom construct: ConfigMap, Deployment, LoadBalancer Service (.33), policy
 │  │  └─ externalDNS: HelmRelease ("external-dns") // RFC2136; lan Gateways → their address
-│  ├─ publicDNS: PublicDNSChart ("public-dns")     [step 6, real cluster only; tree shown then]
-│  │  ├─ cloudflare: HelmRelease ("external-dns")  // public Gateways → the tunnel, proxied
-│  │  └─ netbird: DNSEndpoint ("netbird")          // netbird.<domain> → the reserved IP, DNS-only
-│  └─ cloudflareTunnel: CloudflareTunnelChart ("cloudflare-tunnel")   [ns cloudflare-tunnel, real cluster only]
-│     ├─ token: SharedSecret ("tunnel")            // from the edge app, via 1Password
-│     ├─ config: ConfigMap ("config")              // *.<domain> → public:8443
-│     └─ cloudflared: Deployment ("cloudflared")
+│  ├─ cloudflareTunnel: CloudflareTunnelChart ("cloudflare-tunnel")   [ns cloudflare-tunnel, dns.enable]
+│  │  ├─ tunnel: SharedSecret ("cloudflare-tunnel")   // token and tunnelId, written by apps/edge's deploy script
+│  │  ├─ config: ConfigMap ("config")              // catch-all → Envoy:8443, matchSNItoHost
+│  │  ├─ deployment: Deployment ("cloudflared")    // 2 replicas
+│  │  ├─ ingress: CiliumNetworkPolicy ("ingress")  // only Prometheus, to the metrics port
+│  │  └─ monitor?: PodMonitor ("monitor")
+│  └─ publicDNS: PublicDNSChart ("public-dns")     [ns public-dns, dns.enable]
+│     ├─ crds: Include ("crds")                    // external-dns's DNSEndpoint CRD
+│     ├─ externalDNS: HelmRelease ("external-dns") // source crd; default target from the tunnel item; proxied
+│     └─ netbird: DNSEndpoint ("netbird")          // step 7: netbird.<domain> → the reserved IP, DNS-only
 ```
 
 `VirtualHost` (was `HTTPGateway`), the custom construct each app creates in its chart (`vhost`), with its routes attached to `vhost.refs.https`:
 
 ```text
-VirtualHost (props: hostnames, access?: "lan" | "public" = "lan", gatewayClass?, redirectHttpToHttps?, ports?)
-├─ lan: Gateway ("lan")                            // 80 and 443 per hostname
-├─ public?: Gateway ("public")                     // access "public" only: HTTPS per hostname on 8443
+VirtualHost (props: hostnames, access?: "lan" | "public" = "lan", lanOnlyPage? = config, gatewayClass?, redirectHttpToHttps?, ports?)
+├─ lan: Gateway ("lan")                            // 80 and 443 per hostname; label gateway-access: lan
+├─ public?: Gateway ("public")                     // HTTPS per hostname on 8443: the app (label public), or
+│                                                  //   the LAN-only page (label lan-only-page, attached to lanOnly)
+├─ publicRecord?: DnsEndpoint ("public-record")    // with `public` and dns.enable: the hostnames, no target
 ├─ httpRedirectorRoute?: HttpRoute ("http-redirector-route")   // lan only
 └─ refs.gateways / http / https                    // https spans both, so routes attach to both
 ```
@@ -303,24 +311,24 @@ Stack ("edge")
 ├─ ipAssignment: DigitalOcean.ReservedIpAssignment // moves to a replacement in one step
 ├─ firewall: DigitalOcean.Firewall                 // by tag: TCP 443, UDP 3478
 ├─ uptime: DigitalOcean.UptimeCheck + UptimeAlert
-├─ tunnel: Cloudflare.Tunnel                       // configSrc: "local"; token → 1Password
+├─ tunnel: Cloudflare.Tunnel                       // configSrc: "local"; outputs its ID; the deploy script writes ID and token → 1Password
 ├─ netbird (custom provider, token from the Droplet via 1Password)
 │  ├─ settings: account settings                   // group sync, the groups claim, login expiry
 │  ├─ pocketId: identity provider                  // client ID and secret from 1Password (pushed by the homelab)
 │  ├─ groups: edge, monitoring, homelab
 │  ├─ monitoringPolicy: policy                     // monitoring → edge, TCP 9090 and 9100
-│  └─ homelabUser: service user + token            // token → 1Password
-└─ secrets: 1Password items (custom resource)      // tunnel token, homelab NetBird token
+│  └─ homelabUser: service user + token            // output; the deploy script writes it → 1Password
+(scripts/deploy.ts: alchemy deploy, then the 1Password items, with the homelab's service account from secretspec)
 ```
 
 ## Work
 
 1. **Verify (done):** UniFi Network 11.1.65; Alchemy 2.0.0-beta.88 covers Cloudflare and DigitalOcean (gaps: scheduled snapshots, writing to 1Password); NetBird 0.86.1 can be set up headlessly, with a local owner as the fallback. The findings are in the sections above.
 2. **home-network:** guests and IoT (Open) to `192.168.2.32` on TCP 80 and 443, and the forward of the homelab's domain to `192.168.2.33`. That's your live network: you deploy it.
-3. **`VirtualHost` `access`,** the `lan` and `public` Gateways, the LAN-only catch-all and the 8443 policy. Tested locally.
+3. **`VirtualHost` `access`,** the `lan` and `public` Gateways, the LAN-only page and the 8443 policy. Tested locally.
 4. **Cilium LB IPAM and L2 announcements** on the real cluster. Node IPAM stays locally.
 5. **LAN DNS:** BIND and external-dns (`LANDNSChart`). Tested locally.
-6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and the 1Password writer. Then, in the homelab, the `cloudflared` chart and the Cloudflare external-dns. Pocket ID goes public.
+6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and its deploy script. In the homelab, the `cloudflared` chart, the Cloudflare external-dns and the per-app public records (the page tested locally; external-dns's default targets tested locally with its in-memory provider). Pocket ID goes public. You: subscribe to Advanced Certificate Manager and order the wildcard certificates, set up an Alchemy profile with Cloudflare, `alchemy state bootstrap`, then `pnpm run deploy` in apps/edge before the homelab's deploy.
 7. **`apps/edge`:** the DigitalOcean Droplet and NetBird, and the NetBird provider. In the homelab, the Pocket ID client (PKCE off), pushed to 1Password.
 8. **Edge metrics:** the VPS as an `edge` peer with node-exporter, the `nblink` sidecar, the policy and the `ScrapeConfig`, and the "deploy the edge" alert.
 9. **The routing peers:** Talos VLAN links, Multus, and `VPNChart` with NetBird's operator and the reconciler (Networks, policies, nameservers). Check how the client picks between overlapping selected resources. The switch ports for the servers need the VLANs tagged (home-network or the UniFi UI, since port assignments are managed in the UI).
