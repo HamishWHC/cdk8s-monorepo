@@ -1,0 +1,25 @@
+{
+	"name": "edge",
+	"private": true,
+	"description": "My homelab's edge: the Cloudflare tunnel (and later the NetBird VPS), deployed with Alchemy.",
+	"type": "module",
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"deploy": "tsx scripts/deploy.ts",
+		"alchemy": "alchemy"
+	},
+	"dependencies": {
+		"@1password/sdk": "0.6.0",
+		"@alchemy.run/cloudflare": "2.0.0-beta.88",
+		"@effect/platform-node": "~4.2.3",
+		"alchemy": "2.0.0-beta.88",
+		"effect": "~4.2.3",
+		"execa": "catalog:",
+		"secretspec": "0.22.0"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"tsx": "catalog:",
+		"typescript": "catalog:"
+	}
+}
