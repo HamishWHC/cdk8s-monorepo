@@ -19,7 +19,7 @@ Depends on: none
 - **Public DNS is a wildcard to the tunnel.** Every name resolves, so public DNS doesn't reveal which apps exist, and LAN-only names reach the "LAN or VPN only" page.
 - **One Envoy, two kinds of Gateway** (`lan` and `public`), not vhosts alone (see below).
 - **LoadBalancer addresses come from Cilium LB IPAM, `192.168.2.32`–`.63`** on the Homelab network (VLAN 2). The gateway has its own one-address pool (`.32`), so guests can be allowed to it alone. DNS follows the addresses from the Gateways' status.
-- **The VPN is NetBird, self-hosted on a VPS**, so Pocket ID groups drive its access policies (JWT group sync), which Headscale can't do. VPN users come out in Trusted or Untrusted by group, through routing peers on a dedicated device.
+- **The VPN is NetBird, self-hosted on a VPS**, so Pocket ID groups drive its access policies (JWT group sync), which Headscale can't do. VPN users come out in Trusted, Untrusted or Management (offered by group, chosen on the client), through routing peers on the cluster for now and a dedicated device later.
 - **The VPS is a DigitalOcean Droplet in Sydney** (Basic 2 GB, about A$18.47 a month), for now.
 - **It's deployed with [Alchemy](https://alchemy.run), from a new app `apps/edge`** (not cdk8s), with no clickops or manual steps. Alchemy's state is in its Cloudflare state store (`Cloudflare.state()`), since there's no DigitalOcean one.
 - **Game servers come later**, on the same VPS (Pangolin or frp for raw TCP and UDP). How they're addressed depends on Gameplane, which will manage them.
@@ -65,7 +65,7 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
     - So the gateway gets its own one-address pool: `192.168.2.32`, selecting the Envoy Service. Other LoadBalancers take the rest of the range.
     - That gives home-network a fixed address to allow, rather than the whole pool. LAN-only apps still ask for Pocket ID sign-in.
 2. **DNS ownership:** per-app records belong to external-dns (they change with the apps). home-network's planned "local DNS policies" only declare static names (e.g. the NAS). The webhook's TXT ownership records keep the two apart.
-3. **VPN users come out in Trusted or Untrusted** (see VPN), so the firewall matrix applies to them unchanged, with no new zone.
+3. **VPN users come out in Trusted, Untrusted or Management** (see VPN), so the firewall matrix applies to them unchanged, with no new zone. The routing peers take `.2`–`.5` on those networks, outside DHCP. If those must be recorded somewhere, it's home-network's docs.
 
 ### DNS
 
@@ -93,15 +93,20 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
 
 - **The control plane** runs on the VPS: management, signal, relay and STUN in one, with its embedded identity provider in front of Pocket ID.
 - **Groups come from Pocket ID:** JWT group sync reads the `groups` claim on each login, creates matching NetBird groups, and access policies refer to them. A group change applies at the user's next login.
-- **VPN users come out in Trusted or Untrusted, by group**, so UniFi's firewall treats them like devices on those networks:
-    - **Two routing peers, one in each VLAN.** A routing peer masquerades, so traffic it forwards comes from its own address, in its own VLAN.
-    - **Each peer has a route for the home networks** (`192.168.0.0/16`).
-    - **Distribution groups decide which route a user's devices get:** e.g. `vpn-trusted` (me) gets the Trusted peer's, and `vpn-guests` (friends) gets the Untrusted one's.
+- **VPN users come out in Trusted, Untrusted or Management**, so UniFi's firewall treats them like devices on those networks:
+    - **One routing peer per VLAN.** A routing peer masquerades, so traffic it forwards comes from its own address, in its own VLAN.
+    - **Each peer has a route for the home networks** (`192.168.0.0/16`). The routes overlap, so a client uses one at a time.
+    - **Distribution groups decide which routes a user's devices get:** I get Trusted and Management, and friends get Untrusted only.
+    - **I choose between mine** with NetBird's route selection (client ≥ 0.27.4): `netbird routes select <route>`, or the checkboxes in the tray app. Selecting one turns off the overlapping others. Trusted is the default.
     - **DNS:** NetBird's nameserver groups send the homelab's domain to the UniFi gateway, so VPN users get the same split DNS as the LAN.
-- **Where the routing peers run:** not on the Talos nodes. They'd need Trusted and Untrusted tagged on the servers' ports, which puts Homelab machines on my own and guests' networks.
-    - Instead, a **dedicated Raspberry Pi** (or the NAS) on a trunk port, with Trusted and Untrusted tagged. It runs two NetBird peers, each in its own container on a macvlan on one VLAN interface, so each peer has one address in one VLAN.
-    - A Pi also survives the homelab being down, so the VPN still reaches UniFi and the NAS then, and Teleport becomes the last resort rather than the only one.
-    - How the Pi is configured (NixOS, or Docker Compose from a repo) is open. The NAS only works if DSM can put containers on two VLANs, which is unverified.
+- **Where the routing peers run: on the cluster for now, a dedicated device later** (TODO).
+    - **Talos:** a `VLANConfig` per VLAN (Trusted 10, Untrusted 11, Management 1) on each node's NIC, with no address. The node itself isn't on those networks; the link only carries the pods' traffic. The servers' switch ports carry those VLANs tagged, with Homelab untagged.
+    - **Pods:** each peer is a NetBird container with a second interface from **Multus** (a macvlan on that VLAN's link).
+        - It has a fixed address in `.2`–`.5`, below every network's DHCP range.
+        - Its route for `192.168.0.0/16` goes out that interface. Its default route stays on Cilium, so it reaches the VPS through the cluster.
+        - Cilium needs `cni.exclusive: false` to coexist with Multus.
+    - **Risks:** the servers' ports reach my own and guests' networks, so a compromised node could join them. The peers die with Kubernetes, and then Teleport is the fallback. Both go away with the dedicated device.
+    - **Later:** a Raspberry Pi (or the NAS) on a trunk port runs the same peers in containers, and survives the homelab being down.
 - **With Pocket ID down,** logged-in devices keep working until their login expires.
     - Login expiry is set long (e.g. 180 days).
     - The routing peers use setup keys, not Pocket ID, and don't expire.
@@ -179,7 +184,22 @@ RootConstruct ("default")
    └─ refs.http / refs.https                       // span both, so routes attach to both
 ```
 
-The NetBird routing peers are on a Raspberry Pi (or the NAS), outside the cluster and this app.
+For the VPN's routing peers (on the cluster for now):
+
+```text
+├─ system: SystemChartsConstruct ("sys")
+│  └─ multus: MultusChart ("multus")               // Multus and the macvlan plugin; Cilium cni.exclusive: false
+└─ core: CoreChartsConstruct ("core")
+   └─ vpn: VPNChart ("vpn")                        [ns netbird, real cluster only]
+      ├─ trusted: NetBirdRoutingPeer ("trusted")   // custom construct over:
+      │  ├─ attachment: NetworkAttachmentDefinition ("attachment")   // macvlan on the VLAN 10 link, .2
+      │  ├─ setupKey: SharedSecret ("setup-key")   //   from the edge app, via 1Password
+      │  └─ deployment: Deployment ("peer")        //   NetBird, route 192.168.0.0/16 via the attachment
+      ├─ untrusted: NetBirdRoutingPeer ("untrusted")   // VLAN 11
+      └─ management: NetBirdRoutingPeer ("management") // VLAN 1
+```
+
+The VLAN links are `VLANConfig` documents in `talos/patches/metal.yaml`.
 
 The edge app (Alchemy, not cdk8s):
 
@@ -207,11 +227,11 @@ Stack ("edge")
 5. **external-dns with UniFi.** You create `unifi-api-key`.
 6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and DNS records. Then the `cloudflared` chart in the homelab. Pocket ID goes public.
 7. **`apps/edge`:** the DigitalOcean Droplet and NetBird.
-8. **The routing peers** on the Pi (or the NAS), on Trusted and Untrusted, and NetBird's routes, distribution groups and nameservers.
+8. **The routing peers:** Talos VLAN links, Multus, `VPNChart`, and NetBird's routes, distribution groups and nameservers (from the edge app). The switch ports for the servers need the VLANs tagged (home-network or the UniFi UI, since port assignments are managed in the UI).
 9. **Docs:** `docs/networking.md` and the edge app's README. Then delete this plan.
 
 - Steps 6–7 create real resources, and step 7 is billed: you run `alchemy deploy` (or I do, when you say so).
-- Steps 4, 5 and 6's chart only show on the real cluster: you apply them (`just deploy`) when the servers are up. Step 8 needs the device.
+- Steps 4, 5, 6's chart and 8 only show on the real cluster: you apply them (`just talos-apply`, `just deploy`) when the servers are up.
 
 ## Alternatives considered
 
@@ -228,11 +248,11 @@ Stack ("edge")
 
 ## Open questions
 
-- The routing-peer device: a Raspberry Pi or the NAS, and how it's configured.
+None left. The dedicated routing-peer device (Pi or NAS) is for later.
 
 ## Done when
 
 - A LAN device resolves every app hostname to the gateway's LAN address, with records managed by external-dns in UniFi.
 - From outside, Pocket ID works through the tunnel, and Grafana shows the "LAN or VPN only" page.
-- The VPN reaches Grafana from outside, coming out in Trusted for me and Untrusted for a test friend, with access from Pocket ID groups, and it keeps working with the cluster off.
+- The VPN reaches Grafana from outside, coming out in Trusted (or Management, when I select it) for me and Untrusted for a test friend, with access from Pocket ID groups. Its control plane keeps running with the cluster off.
 - Tested locally where possible, and the docs are written.

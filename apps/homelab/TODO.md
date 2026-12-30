@@ -46,6 +46,7 @@ Everything that waits on the NAS (its S3 server and NFS shares), in rough order:
 
 - [ ] VPN: subnet router and exit node (deciding: plans/homelab-networking.md)
 - [ ] Public edge tunnel and reverse-shell receiver (deciding: plans/homelab-networking.md)
+- [ ] Move the VPN routing peers off the cluster to a dedicated device (Raspberry Pi or the NAS), so the VPN survives the homelab being down
 - [ ] DNS filtering, to replace NextDNS (deciding: AdGuard Home or Blocky)
 
 ## VMs
