@@ -73,7 +73,8 @@ So there's one Envoy fleet (the one gateway class, `mergeGateways`), with two ki
     - The range is `192.168.2.32`–`.63` (`network.loadBalancerRange` in the config), on the Homelab network (VLAN 2, `192.168.2.0/24`, in home-network's `src/networks.ts`).
     - The gateway's pool is just `.32`, selecting the Envoy Service by label; everything else takes `.33`–`.63`.
     - One node answers ARP for each address, failing over in about 10–20 s.
-    - It needs `l2announcements.enabled`, a higher `k8sClientRateLimit` (each Service holds a lease), and the right interface regex for the R730s' NICs. It doesn't work with `externalTrafficPolicy: Local`.
+    - It needs `l2announcements.enabled`, a higher `k8sClientRateLimit` (each Service holds a lease), and the kernel name of the R730s' LAN NIC (`network.loadBalancer.interfaces`; Talos's `lan` alias isn't visible to Cilium).
+    - L2 announcements refuse `externalTrafficPolicy: Local`, since a node without the Service's pods would drop traffic. Envoy runs as a DaemonSet instead, so every node has one, and the Service keeps `Local`: Envoy sees LAN clients' addresses. The cost is a few seconds of dropped LAN connections when the Envoy on the node holding `.32` restarts. DSR is the alternative if that matters later.
     - This replaces node IPAM on the real cluster, which is the TODO already in `cilium.ts`.
 - **Local cluster:** keeps node IPAM, since Docker needs it.
 
