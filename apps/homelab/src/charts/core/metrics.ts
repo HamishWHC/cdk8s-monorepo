@@ -12,7 +12,7 @@ import {
 	ServiceMonitorSpecEndpointsScheme,
 } from "../../imports/monitoring.coreos.com";
 import { isLocal } from "../../utils/environment";
-import { kubePrometheusRules } from "../../utils/kube-prometheus";
+import { kubePrometheusDashboards, kubePrometheusRules } from "../../utils/kube-prometheus";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace, labelNamespace } from "../system/namespaces";
 
@@ -44,6 +44,8 @@ export class MetricsChart extends Chart {
 	kubelet: ServiceMonitor;
 	controlPlane: ControlPlaneMonitors;
 	rules: Include[];
+	/** kube-prometheus's dashboards for the monitoring stack and the control plane, which dotdc's don't cover. */
+	dashboards: Construct;
 
 	constructor(scope: Construct, id: string, props: NamespacedChartProps) {
 		super(scope, id, props);
@@ -122,5 +124,17 @@ export class MetricsChart extends Chart {
 		this.controlPlane = new ControlPlaneMonitors(this, "control-plane");
 
 		this.rules = RULES.map((name) => kubePrometheusRules(this, `rules-${name}`, name));
+		this.dashboards = kubePrometheusDashboards(
+			this,
+			"dashboards",
+			{
+				prometheus: "monitoring",
+				"alertmanager-overview": "monitoring",
+				"grafana-overview": "monitoring",
+				"controller-manager": "kubernetes",
+				scheduler: "kubernetes",
+			},
+			{ "prometheus-k8s": "prometheus" },
+		);
 	}
 }
