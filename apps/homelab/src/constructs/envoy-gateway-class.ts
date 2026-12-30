@@ -37,6 +37,8 @@ export class EnvoyGatewayClass extends Construct {
 
 	envoyProxyConfiguration: EnvoyProxy;
 	gatewayClass: GatewayClass;
+	/** The label Envoy Gateway puts on the class's Envoy pods and its Service. */
+	readonly ownerLabel: { key: string; value: string };
 
 	constructor(scope: Construct, id: string) {
 		super(scope, id);
@@ -100,6 +102,7 @@ export class EnvoyGatewayClass extends Construct {
 				},
 			},
 		});
+		this.ownerLabel = { key: "gateway.envoyproxy.io/owning-gatewayclass", value: this.gatewayClass.name };
 	}
 
 	/**

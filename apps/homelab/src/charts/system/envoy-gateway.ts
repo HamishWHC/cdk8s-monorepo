@@ -111,7 +111,7 @@ export class EnvoyGatewayChart extends Chart {
 					matchLabels: {
 						"app.kubernetes.io/component": "proxy",
 						"app.kubernetes.io/managed-by": "envoy-gateway",
-						"gateway.envoyproxy.io/owning-gatewayclass": this.gatewayClass.gatewayClass.name,
+						[this.gatewayClass.ownerLabel.key]: this.gatewayClass.ownerLabel.value,
 					},
 				},
 				ingress: [

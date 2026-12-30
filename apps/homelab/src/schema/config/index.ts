@@ -55,6 +55,27 @@ export const Config = z.object({
 		.describe(
 			"Where databases back up to. Without it, nothing backs up. Credentials are the 1Password item barman-cloud-s3.",
 		),
+	network: z
+		.object({
+			loadBalancer: z
+				.object({
+					range: z.object({ start: z.ipv4(), stop: z.ipv4() }),
+					gatewayAddress: z
+						.ipv4()
+						.describe("The Envoy Service's address, in its own one-address pool, within `range`"),
+					interfaces: z
+						.array(z.string())
+						.min(1)
+						.describe(
+							"Regular expressions for the kernel names of the links to announce on (not Talos's link aliases)",
+						),
+				})
+				.optional()
+				.describe(
+					"LoadBalancer addresses from Cilium's LB IPAM, announced with ARP (L2 announcements). Without it, LoadBalancer Services get node addresses (node IPAM), as the local cluster needs.",
+				),
+		})
+		.default({}),
 	features: z
 		.object({
 			monitoring: featureToggle({}),
