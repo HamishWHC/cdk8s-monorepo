@@ -9,6 +9,7 @@ import { CNPGChart } from "./cnpg";
 import { EnvoyGatewayChart } from "./envoy-gateway";
 import { ExternalSecretsChart } from "./external-secrets";
 import { FluxChart } from "./flux";
+import { LANDNSChart } from "./lan-dns";
 import { LonghornChart } from "./longhorn";
 import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
@@ -40,6 +41,7 @@ export class SystemChartsConstruct extends Construct {
 	certificateStore: CertificateStoreChart;
 
 	envoyGateway: EnvoyGatewayChart;
+	lanDNS: LANDNSChart;
 
 	longhorn?: LonghornChart;
 	cnpg: CNPGChart;
@@ -93,6 +95,10 @@ export class SystemChartsConstruct extends Construct {
 
 		this.cilium.addVirtualHostAndRoute(this.envoyGateway.gatewayClass);
 		this.cilium.addLoadBalancerPools(this.envoyGateway.gatewayClass);
+		this.lanDNS = new LANDNSChart(this, "lan-dns", {
+			...props.defaultChartProps,
+			monitoringCRDs: this.prometheusOperator?.crds,
+		});
 
 		// Longhorn can't run in Talos-in-Docker; local clusters get a hostpath `replicated` class (openebs.ts).
 		if (!isLocal(this)) {
