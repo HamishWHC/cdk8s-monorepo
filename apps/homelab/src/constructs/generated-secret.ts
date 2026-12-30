@@ -1,4 +1,3 @@
-import { Chart } from "cdk8s";
 import type { Construct } from "constructs";
 import {
 	ExternalSecret,
@@ -12,7 +11,7 @@ import {
 	PushSecretSpecUpdatePolicy,
 } from "../imports/external-secrets.io";
 import { Password, type PasswordSpecEncoding } from "../imports/generators.external-secrets.io";
-import { getDefaultNamespaceName } from "../charts/system/namespaces";
+import { namespaceOf } from "../charts/system/namespaces";
 import { getConfig } from "../schema/config";
 import { SecretSource, secretStoreRef } from "./secret-source";
 
@@ -68,7 +67,7 @@ export class GeneratedSecret<
 		super(scope, id);
 		this.secretName = props.name ?? id;
 		// Names the 1Password item. Charts without a namespace deploy to the default one, as `addNamespace` does.
-		const namespace = Chart.of(this).namespace ?? getDefaultNamespaceName(this) ?? "default";
+		const namespace = namespaceOf(this);
 
 		this.generators = Object.entries<GeneratedKey>(props.keys).map(
 			([key, options]) =>

@@ -1,27 +1,17 @@
 import { type ChartProps } from "cdk8s";
 import { Construct } from "constructs";
-import { OpenLDAPChart } from "./openldap";
-import { PHPLDAPAdminChart } from "./phpldapadmin";
+import { PocketIDChart } from "./pocket-id";
 
 export interface CoreChartsConstructProps {
 	defaultChartProps?: ChartProps;
 }
 
 export class CoreChartsConstruct extends Construct {
-	openLDAP: OpenLDAPChart;
-	phpLDAPAdmin: PHPLDAPAdminChart;
+	pocketId: PocketIDChart;
 
 	constructor(scope: Construct, id: string, props: CoreChartsConstructProps) {
 		super(scope, id);
 
-		this.openLDAP = new OpenLDAPChart(this, "openldap", {
-			...props.defaultChartProps,
-			namespace: "auth",
-		});
-		this.phpLDAPAdmin = new PHPLDAPAdminChart(this, "phpldapadmin", {
-			...props.defaultChartProps,
-			namespace: "auth",
-			ldapService: this.openLDAP.service,
-		});
+		this.pocketId = new PocketIDChart(this, "pocket-id", { ...props.defaultChartProps, namespace: "auth" });
 	}
 }

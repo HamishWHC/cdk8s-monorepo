@@ -18,7 +18,7 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [ ] external-dns: UniFi (internal names) and Cloudflare (public names)
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
-- [ ] IdP that this project can configure as code (deciding: Pocket ID with pocket-id-operator recommended; Authelia + LLDAP as the fallback). Replaces OpenLDAP and phpLDAPadmin
+- [ ] Sign in to the first OIDC-native app with an `OIDCClient` (docs/identity.md). `SSOGate` is tested; a direct client isn't yet.
 - [ ] Dev/staging clusters (deciding)
 
 ## Observability

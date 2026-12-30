@@ -12,6 +12,7 @@ export class AppsChartsConstruct extends Construct {
 	constructor(scope: Construct, id: string, props: AppsChartsConstructProps) {
 		super(scope, id);
 
-		this.debug = new DebugChart(this, "debug", { ...props.defaultChartProps });
+		// Alongside Envoy, since it's for checking what reaches apps through the gateways.
+		this.debug = new DebugChart(this, "debug", { ...props.defaultChartProps, namespace: "envoy-gateway-system" });
 	}
 }

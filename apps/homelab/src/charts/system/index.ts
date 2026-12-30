@@ -14,6 +14,7 @@ import { LonghornChart } from "./longhorn";
 import { NamespacesChart } from "./namespaces";
 import { OpenEBSChart } from "./openebs";
 import { PKIChart } from "./pki";
+import { PocketIDOperatorChart } from "./pocket-id-operator";
 import { ReloaderChart } from "./reloader";
 import { after } from "../../constructs/helm-release";
 import { isLocal } from "../../utils/environment";
@@ -43,6 +44,8 @@ export class SystemChartsConstruct extends Construct {
 
 	externalSecrets: ExternalSecretsChart;
 	reloader: ReloaderChart;
+
+	pocketIdOperator: PocketIDOperatorChart;
 
 	constructor(scope: Construct, id: string, props: SystemChartsConstructProps) {
 		super(scope, id);
@@ -94,6 +97,11 @@ export class SystemChartsConstruct extends Construct {
 
 		this.externalSecrets = new ExternalSecretsChart(this, "external-secrets", { ...props.defaultChartProps });
 		this.reloader = new ReloaderChart(this, "reloader", { ...props.defaultChartProps });
+
+		this.pocketIdOperator = new PocketIDOperatorChart(this, "pocket-id-operator", {
+			...props.defaultChartProps,
+			namespace: "pocket-id-operator",
+		});
 	}
 
 	/**

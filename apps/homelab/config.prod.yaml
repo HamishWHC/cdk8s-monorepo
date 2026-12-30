@@ -14,6 +14,11 @@ secrets:
   onePassword:
     vault: Homelab
     push: true
+identity:
+  admin:
+    username: hamish
+    email: hamish@hamishwhc.com
+    firstName: Hamish
 images:
   destination: registry.homelab.hamishwhc.com
 features:

@@ -32,6 +32,18 @@ export const Config = z.object({
 				),
 		}),
 	}),
+	identity: z.object({
+		admin: z
+			.object({
+				username: z.string(),
+				email: z.email(),
+				firstName: z.string().optional(),
+				lastName: z.string().optional(),
+			})
+			.describe(
+				"My Pocket ID account, the only one declared here: it's created as an admin with a one-time login code",
+			),
+	}),
 	backups: z
 		.object({
 			s3: z.object({

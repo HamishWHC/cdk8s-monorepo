@@ -1,6 +1,5 @@
-import { Chart } from "cdk8s";
 import type { Construct } from "constructs";
-import { getDefaultNamespaceName } from "../charts/system/namespaces";
+import { namespaceOf } from "../charts/system/namespaces";
 import { ExternalSecret, type ExternalSecretSpec } from "../imports/external-secrets.io";
 import { SecretSource, secretStoreRef } from "./secret-source";
 
@@ -26,7 +25,7 @@ export class OnePasswordSecret<Key extends string = string> extends SecretSource
 	constructor(scope: Construct, id: string, props: OnePasswordSecretProps<Key>) {
 		super(scope, id);
 		this.secretName = props.name ?? id;
-		const namespace = Chart.of(this).namespace ?? getDefaultNamespaceName(this) ?? "default";
+		const namespace = namespaceOf(this);
 		this.item = `${namespace}/${this.secretName}`;
 
 		this.externalSecret = new ExternalSecret(this, "default", {

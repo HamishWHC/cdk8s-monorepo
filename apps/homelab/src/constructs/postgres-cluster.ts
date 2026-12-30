@@ -1,8 +1,7 @@
-import { Chart } from "cdk8s";
 import { Construct } from "constructs";
 import { getSystemCharts } from "../charts";
 import { BARMAN_CLOUD_PLUGIN } from "../charts/system/cnpg";
-import { getDefaultNamespaceName } from "../charts/system/namespaces";
+import { namespaceOf } from "../charts/system/namespaces";
 import {
 	ObjectStore,
 	ObjectStoreSpecConfigurationDataCompression,
@@ -91,7 +90,7 @@ export class PostgresCluster extends Construct {
 	constructor(scope: Construct, id: string, props: PostgresClusterProps = {}) {
 		super(scope, id);
 		this.name = props.name ?? id;
-		const namespace = Chart.of(this).namespace ?? getDefaultNamespaceName(this) ?? "default";
+		const namespace = namespaceOf(this);
 		const poolerName = `${this.name}-pooler`;
 		this.host = `${props.pooler ? poolerName : `${this.name}-rw`}.${namespace}.svc`;
 
