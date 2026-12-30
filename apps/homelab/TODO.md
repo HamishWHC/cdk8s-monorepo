@@ -18,7 +18,6 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
 - [x] Identity: Pocket ID, `OIDCClient` and `SSOGate` (docs/identity.md)
-- [ ] Sign in to the first OIDC-native app with an `OIDCClient` (docs/identity.md). `SSOGate` is tested; a direct client isn't yet.
 - [ ] Dev/staging clusters (deciding)
 
 ## Once the NAS is ready
@@ -31,13 +30,13 @@ Everything that waits on the NAS (its S3 server and NFS shares), in rough order:
 - [ ] Scheduled etcd snapshots, copied off the cluster
 - [ ] Loki: chunks to S3 instead of the Longhorn volume, then longer retention
 - [ ] Tempo: blocks to S3 instead of the Longhorn volume, then longer retention
-- [ ] Long-term metrics: Mimir on S3, with Prometheus remote-writing to it (plans/homelab-observability.md)
+- [ ] Long-term metrics: Mimir on S3, with Prometheus remote-writing to it and keeping a short local window
 - [ ] Synology CSI, so apps can use NAS volumes
 - [ ] Media share over NFS for Jellyfin and the *arr stack (see Apps)
 
 ## Observability
 
-- [ ] Grafana stack: metrics, Loki, Tempo, Grafana, alerting to Discord (plans/homelab-observability.md)
+- [x] Grafana stack: Prometheus, Loki, Tempo, Grafana, alerting to Discord (docs/observability.md)
 - [ ] Latency and uptime probes into Grafana (blackbox exporter), in place of smokeping
 
 ## Networking
