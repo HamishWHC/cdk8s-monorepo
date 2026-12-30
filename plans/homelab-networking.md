@@ -150,6 +150,7 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
     - `replaceAfter: "30 days"` rebuilds the Droplet on DigitalOcean's current Ubuntu LTS image at the first `alchemy deploy` after it's 30 days old. Alchemy isn't a controller, so nothing happens without a deploy.
     - Once the homelab and edge apps are in their own repo (the next step after this plan), a scheduled GitHub Actions workflow runs `alchemy deploy`, so the rebuild happens without me. Until then, I deploy by hand.
     - A Prometheus alert fires when the Droplet has been up for more than 35 days (node-exporter's boot time), in case the scheduled deploy stops working.
+    - DigitalOcean refreshes its base images only now and then, so a new Droplet can start weeks of updates behind. cloud-init upgrades every package and reboots if needed (`package_update`, `package_upgrade`, `package_reboot_if_required`) before NetBird starts. NetBird runs from a systemd unit, so it comes up after that reboot without cloud-init.
     - Between rebuilds, `unattended-upgrades` installs security updates daily and reboots at 4 am when a kernel or libc update needs it.
     - Major OS upgrades are an image change in code (e.g. the next LTS), which also replaces the Droplet.
 - **Containers pinned and updated by PR:**
