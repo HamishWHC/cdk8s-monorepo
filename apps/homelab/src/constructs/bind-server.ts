@@ -20,6 +20,8 @@ const CONTAINER_PORT = 5353;
 const ZONE_DIR = "/var/lib/bind";
 const TSIG_DIR = "/etc/bind/tsig";
 const TSIG_ALGORITHM = "hmac-sha256";
+/** busybox runs as root by default, which the non-root rule refuses. Both use the same user, so BIND can write the copied zone file. */
+const SECURITY_CONTEXT = { user: 65532, group: 65532 };
 
 /**
  * A BIND `key` statement, for a Secret key `tsig.configKey` names. `secret` is the key's base64 value, or a template
@@ -109,6 +111,7 @@ export class BindServer extends Construct {
 						{ path: ZONE_DIR, volume: zoneVolume },
 						{ path: "/var/cache/bind", volume: cacheVolume },
 					],
+					securityContext: SECURITY_CONTEXT,
 					...containerDefaults(this),
 				},
 			],
@@ -122,6 +125,7 @@ export class BindServer extends Construct {
 				{ path: "/template", volume: configVolume, readOnly: true },
 				{ path: ZONE_DIR, volume: zoneVolume },
 			],
+			securityContext: SECURITY_CONTEXT,
 			...containerDefaults(this),
 		});
 		reloadOnChange(this.deployment);
