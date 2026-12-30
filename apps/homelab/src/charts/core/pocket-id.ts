@@ -27,6 +27,8 @@ export interface BaseGroups {
 export class PocketIDChart extends Chart {
 	/** The issuer URL. */
 	readonly url: string;
+	/** Pocket ID's Service, for apps in the cluster to reach its token and userinfo endpoints without the gateway. */
+	readonly internalUrl: string;
 	database: PostgresCluster;
 	encryptionKey: GeneratedSecret<"key">;
 	instance: PocketIdInstance;
@@ -62,6 +64,8 @@ export class PocketIDChart extends Chart {
 				analyticsDisabled: true,
 			},
 		});
+
+		this.internalUrl = `http://${this.instance.name}.${props.namespace}.svc:${PORT}`;
 
 		this.gateway = new HTTPGateway(this, "gateway", { hostnames: [hostname] });
 		this.route = new HttpRoute(this, "route", {
