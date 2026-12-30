@@ -18,8 +18,8 @@ Depends on: none
 - **LAN devices resolve every app hostname, LAN-only or public, to private IPs**, from records in UniFi's DNS that external-dns manages.
 - **Public DNS is a wildcard to the tunnel.** Every name resolves, so public DNS doesn't reveal which apps exist, and LAN-only names reach the "LAN or VPN only" page.
 - **One Envoy, two kinds of Gateway** (`lan` and `public`), not vhosts alone (see below).
-- **The gateway's LAN IP comes from a Cilium LB IPAM pool, `192.168.2.32`–`.63`** on the Homelab network (VLAN 2). DNS follows whatever it's given; nothing is pinned.
-- **The VPN is NetBird, self-hosted on a VPS**, so Pocket ID groups drive its access policies (JWT group sync), which Headscale can't do.
+- **LoadBalancer addresses come from Cilium LB IPAM, `192.168.2.32`–`.63`** on the Homelab network (VLAN 2). The gateway has its own one-address pool (`.32`), so guests can be allowed to it alone. DNS follows the addresses from the Gateways' status.
+- **The VPN is NetBird, self-hosted on a VPS**, so Pocket ID groups drive its access policies (JWT group sync), which Headscale can't do. VPN users come out in Trusted or Untrusted by group, through routing peers on a dedicated device.
 - **The VPS is a DigitalOcean Droplet in Sydney** (Basic 2 GB, about A$18.47 a month), for now.
 - **It's deployed with [Alchemy](https://alchemy.run), from a new app `apps/edge`** (not cdk8s), with no clickops or manual steps. Alchemy's state is in its Cloudflare state store (`Cloudflare.state()`), since there's no DigitalOcean one.
 - **Game servers come later**, on the same VPS (Pangolin or frp for raw TCP and UDP). How they're addressed depends on Gameplane, which will manage them.
@@ -50,7 +50,8 @@ So there's one Envoy fleet (the one gateway class, `mergeGateways`), with two ki
 ### The gateway's LAN address
 
 - **Real cluster:** Cilium LB IPAM with L2 announcements.
-    - The pool is `192.168.2.32`–`.63` (`network.loadBalancerRange` in the config), on the Homelab network (VLAN 2, `192.168.2.0/24`, in home-network's `src/networks.ts`). The Envoy Service gets whatever address Cilium picks.
+    - The range is `192.168.2.32`–`.63` (`network.loadBalancerRange` in the config), on the Homelab network (VLAN 2, `192.168.2.0/24`, in home-network's `src/networks.ts`).
+    - The gateway's pool is just `.32`, selecting the Envoy Service by label; everything else takes `.33`–`.63`.
     - One node answers ARP for each address, failing over in about 10–20 s.
     - It needs `l2announcements.enabled`, a higher `k8sClientRateLimit` (each Service holds a lease), and the right interface regex for the R730s' NICs. It doesn't work with `externalTrafficPolicy: Local`.
     - This replaces node IPAM on the real cluster, which is the TODO already in `cilium.ts`.
@@ -58,15 +59,13 @@ So there's one Envoy fleet (the one gateway class, `mergeGateways`), with two ki
 
 ### Changes needed in home-network
 
-The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider). Three things there conflict with this plan:
+The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider). Homelab's DHCP already starts at `.64` there (home-network #1), so `.32`–`.63` is free.
 
-1. **Homelab's DHCP range is `.6`–`.254`,** which covers the LB pool, the control-plane VIP (`.10`, which `talos/cluster.yaml` says must be outside DHCP) and the nodes. The nodes are reservations, but the VIP and the pool aren't. Fix: start Homelab's DHCP at `.64`, as Management's does. That leaves `.2`–`.31` for static addresses (VIP, nodes, the NAS) and `.32`–`.63` for LoadBalancers.
-2. **Untrusted (guests) and IoT (Open) can't reach Homelab.** With split DNS they'd resolve app hostnames to the gateway's LAN IP and be blocked, so guests on my Wi-Fi couldn't reach even the public apps. Options:
-    - allow those networks TCP 80 and 443 to the LB pool only (LAN-only apps still ask for Pocket ID);
-    - or leave them out, and they use mobile data for public apps.
-3. **Its roadmap has "local DNS policies for the homelab".** Per-app records belong to external-dns here (they change with the apps). home-network should leave them alone, or declare only static names (e.g. the NAS). The webhook's TXT ownership records keep the two apart.
-
-VPN clients reach Homelab through the NetBird routing peers, which are on Homelab themselves, so no firewall change is needed for them.
+1. **Guests (Untrusted) and IoT (Open) get TCP 80 and 443 to the gateway's address only.** With split DNS they'd otherwise resolve app hostnames to it and be blocked, so guests couldn't reach even Pocket ID.
+    - So the gateway gets its own one-address pool: `192.168.2.32`, selecting the Envoy Service. Other LoadBalancers take the rest of the range.
+    - That gives home-network a fixed address to allow, rather than the whole pool. LAN-only apps still ask for Pocket ID sign-in.
+2. **DNS ownership:** per-app records belong to external-dns (they change with the apps). home-network's planned "local DNS policies" only declare static names (e.g. the NAS). The webhook's TXT ownership records keep the two apart.
+3. **VPN users come out in Trusted or Untrusted** (see VPN), so the firewall matrix applies to them unchanged, with no new zone.
 
 ### DNS
 
@@ -94,12 +93,19 @@ VPN clients reach Homelab through the NetBird routing peers, which are on Homela
 
 - **The control plane** runs on the VPS: management, signal, relay and STUN in one, with its embedded identity provider in front of Pocket ID.
 - **Groups come from Pocket ID:** JWT group sync reads the `groups` claim on each login, creates matching NetBird groups, and access policies refer to them. A group change applies at the user's next login.
-- **The routing peer** is the Talos `netbird` extension on every node, advertising the Homelab network. It's not a pod, so it survives Kubernetes breaking. NetBird fails over between the three.
+- **VPN users come out in Trusted or Untrusted, by group**, so UniFi's firewall treats them like devices on those networks:
+    - **Two routing peers, one in each VLAN.** A routing peer masquerades, so traffic it forwards comes from its own address, in its own VLAN.
+    - **Each peer has a route for the home networks** (`192.168.0.0/16`).
+    - **Distribution groups decide which route a user's devices get:** e.g. `vpn-trusted` (me) gets the Trusted peer's, and `vpn-guests` (friends) gets the Untrusted one's.
+    - **DNS:** NetBird's nameserver groups send the homelab's domain to the UniFi gateway, so VPN users get the same split DNS as the LAN.
+- **Where the routing peers run:** not on the Talos nodes. They'd need Trusted and Untrusted tagged on the servers' ports, which puts Homelab machines on my own and guests' networks.
+    - Instead, a **dedicated Raspberry Pi** (or the NAS) on a trunk port, with Trusted and Untrusted tagged. It runs two NetBird peers, each in its own container on a macvlan on one VLAN interface, so each peer has one address in one VLAN.
+    - A Pi also survives the homelab being down, so the VPN still reaches UniFi and the NAS then, and Teleport becomes the last resort rather than the only one.
+    - How the Pi is configured (NixOS, or Docker Compose from a repo) is open. The NAS only works if DSM can put containers on two VLANs, which is unverified.
 - **With Pocket ID down,** logged-in devices keep working until their login expires.
     - Login expiry is set long (e.g. 180 days).
-    - The routing peers use a setup key, not Pocket ID, and don't expire.
+    - The routing peers use setup keys, not Pocket ID, and don't expire.
     - Whether NetBird's embedded identity provider can keep a local account as a way in when Pocket ID is down: to verify.
-- **With the whole homelab down,** the routing peers are down too, and Teleport reaches UniFi, which is what I'd need then anyway.
 
 ### The edge VPS: `apps/edge`
 
@@ -149,7 +155,8 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
 RootConstruct ("default")
 ├─ system: SystemChartsConstruct ("sys")
 │  ├─ cilium: CiliumChart                          // real cluster: LB IPAM and L2 announcements
-│  │  ├─ lbPool: CiliumLoadBalancerIPPool ("lb-pool")   // network.loadBalancerRange
+│  │  ├─ gatewayPool: CiliumLoadBalancerIPPool ("gateway-pool")   // .32, the Envoy Service only
+│  │  ├─ lbPool: CiliumLoadBalancerIPPool ("lb-pool")   // .33–.63, everything else
 │  │  └─ l2Policy: CiliumL2AnnouncementPolicy ("l2-announcements")
 │  ├─ envoyGateway: EnvoyGatewayChart
 │  │  ├─ gatewayClass: EnvoyGatewayClass ("gateway-class")
@@ -172,7 +179,7 @@ RootConstruct ("default")
    └─ refs.http / refs.https                       // span both, so routes attach to both
 ```
 
-The NetBird routing peer is the Talos `netbird` extension (`ExtensionServiceConfig` in `talos/patches/metal.yaml`). Its setup key comes from 1Password at render time, like the other machine-config secrets.
+The NetBird routing peers are on a Raspberry Pi (or the NAS), outside the cluster and this app.
 
 The edge app (Alchemy, not cdk8s):
 
@@ -194,17 +201,17 @@ Stack ("edge")
     - my UniFi Network version (≥ 9, tested on 10.x);
     - Alchemy's Cloudflare provider (tunnels, records);
     - NetBird's headless setup through its API, and a local fallback account.
-2. **home-network:** Homelab's DHCP from `.64`, and the guest/IoT decision (see "Changes needed in home-network"). That's your live network: you deploy it.
+2. **home-network:** guests and IoT (Open) to `192.168.2.32` on TCP 80 and 443. That's your live network: you deploy it.
 3. **`HTTPGateway` `access`,** the `lan` and `public` Gateways, the LAN-only catch-all and the 8443 policy. Tested locally.
 4. **Cilium LB IPAM and L2 announcements** on the real cluster. Node IPAM stays locally.
 5. **external-dns with UniFi.** You create `unifi-api-key`.
 6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and DNS records. Then the `cloudflared` chart in the homelab. Pocket ID goes public.
 7. **`apps/edge`:** the DigitalOcean Droplet and NetBird.
-8. **The Talos `netbird` extension** on every node.
+8. **The routing peers** on the Pi (or the NAS), on Trusted and Untrusted, and NetBird's routes, distribution groups and nameservers.
 9. **Docs:** `docs/networking.md` and the edge app's README. Then delete this plan.
 
 - Steps 6–7 create real resources, and step 7 is billed: you run `alchemy deploy` (or I do, when you say so).
-- Steps 4, 5, 6's chart and 8 only show on the real cluster: you apply them (`just talos-apply`, `just deploy`) when the servers are up.
+- Steps 4, 5 and 6's chart only show on the real cluster: you apply them (`just deploy`) when the servers are up. Step 8 needs the device.
 
 ## Alternatives considered
 
@@ -221,11 +228,11 @@ Stack ("edge")
 
 ## Open questions
 
-- Guests (Untrusted) and IoT (Open) on the LAN: allow them TCP 80 and 443 to the LB pool, or leave them out?
+- The routing-peer device: a Raspberry Pi or the NAS, and how it's configured.
 
 ## Done when
 
 - A LAN device resolves every app hostname to the gateway's LAN address, with records managed by external-dns in UniFi.
 - From outside, Pocket ID works through the tunnel, and Grafana shows the "LAN or VPN only" page.
-- The VPN reaches Grafana from outside, with access from Pocket ID groups, and its control plane keeps running with the cluster off.
+- The VPN reaches Grafana from outside, coming out in Trusted for me and Untrusted for a test friend, with access from Pocket ID groups, and it keeps working with the cluster off.
 - Tested locally where possible, and the docs are written.
