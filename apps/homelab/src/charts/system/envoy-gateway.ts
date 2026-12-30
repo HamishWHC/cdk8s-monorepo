@@ -1,6 +1,6 @@
 import { Chart, Include } from "cdk8s";
 import type { Construct } from "constructs";
-import { EnvoyGatewayClass } from "../../constructs/envoy-gateway-class";
+import { EnvoyGatewayClass, type OTLPServiceRef } from "../../constructs/envoy-gateway-class";
 import { HelmRelease } from "../../constructs/helm-release";
 import type { DualAccess } from "../../utils/dual-access";
 import type { NamespacedChartProps } from "../../utils/types";
@@ -36,5 +36,11 @@ export class EnvoyGatewayChart extends Chart {
 			internal: new EnvoyGatewayClass(this, "internal-gateway-class", { mode: "internal" }),
 			external: new EnvoyGatewayClass(this, "external-gateway-class", { mode: "external" }),
 		};
+	}
+
+	/** Traces every request through both gateway classes (see `EnvoyGatewayClass.traceTo`). */
+	traceTo(endpoint: OTLPServiceRef) {
+		this.classes.external.traceTo(endpoint);
+		this.classes.internal.traceTo(endpoint);
 	}
 }
