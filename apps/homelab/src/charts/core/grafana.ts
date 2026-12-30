@@ -1,5 +1,6 @@
 import { Chart } from "cdk8s";
 import type { Construct } from "constructs";
+import { getSystemCharts } from "..";
 import { HelmRelease } from "../../constructs/helm-release";
 import { HTTPGateway } from "../../constructs/http-gateway";
 import { IdPGroup } from "../../constructs/idp-group";
@@ -14,17 +15,43 @@ import type { PocketIDChart } from "./pocket-id";
 const VERSION = "15.7.1";
 const PORT = 80;
 
-/** Dashboards from grafana.com, which Grafana downloads when it starts: [name, ID, revision]. */
-const DASHBOARDS: [string, number, number][] = [
-	// dotdc's Kubernetes views (https://github.com/dotdc/grafana-dashboards-kubernetes).
-	["kubernetes-global", 15757, 47],
-	["kubernetes-namespaces", 15758, 48],
-	["kubernetes-nodes", 15759, 40],
-	["kubernetes-pods", 15760, 43],
-	["kubernetes-api-server", 15761, 22],
-	["kubernetes-coredns", 15762, 22],
-	["node-exporter-full", 1860, 46],
-];
+/** A dashboard Grafana downloads when it starts: from grafana.com, or a URL. */
+type DashboardSource = { gnetId: number; revision: number } | { url: string };
+
+/** Dashboards for what doesn't ship its own as a ConfigMap, by folder (each a dashboard provider). */
+const DASHBOARDS: Record<string, Record<string, DashboardSource>> = {
+	kubernetes: {
+		// dotdc's Kubernetes views (https://github.com/dotdc/grafana-dashboards-kubernetes).
+		"kubernetes-global": { gnetId: 15757, revision: 47 },
+		"kubernetes-namespaces": { gnetId: 15758, revision: 48 },
+		"kubernetes-nodes": { gnetId: 15759, revision: 40 },
+		"kubernetes-pods": { gnetId: 15760, revision: 43 },
+		"kubernetes-api-server": { gnetId: 15761, revision: 22 },
+		"kubernetes-coredns": { gnetId: 15762, revision: 22 },
+		"node-exporter-full": { gnetId: 1860, revision: 46 },
+	},
+	"cert-manager": { "cert-manager": { gnetId: 20842, revision: 3 } },
+	// Flux's own, from its monitoring example.
+	flux: {
+		"flux-control-plane": {
+			url: "https://raw.githubusercontent.com/fluxcd/flux2-monitoring-example/830b4b9478c6a7afab801a0bb42c4b86d16496dc/monitoring/configs/dashboards/control-plane.json",
+		},
+	},
+	// Envoy Gateway's own, from its add-ons chart.
+	"envoy-gateway": Object.fromEntries(
+		["envoy-gateway-global", "envoy-proxy-global"].map((name) => [
+			name,
+			{
+				url: `https://raw.githubusercontent.com/envoyproxy/gateway/v1.6.0/charts/gateway-addons-helm/dashboards/${name}.json`,
+			},
+		]),
+	),
+};
+
+/** Longhorn's, only where it runs. */
+const LONGHORN_DASHBOARDS: Record<string, DashboardSource> = {
+	longhorn: { gnetId: 16888, revision: 14 },
+};
 
 /** A JMESPath test for membership of a Pocket ID group, on the `groups` claim. */
 const has = (group: IdPGroup) => `contains(groups[*], '${group.name}')`;
@@ -64,6 +91,8 @@ export class GrafanaChart extends Chart {
 		const hostname = makeHostname(this, "grafana", "main");
 		this.url = `https://${hostname}`;
 		const { pocketId } = props;
+		const system = getSystemCharts(this);
+		const dashboards = { ...DASHBOARDS, ...(system.longhorn ? { longhorn: LONGHORN_DASHBOARDS } : {}) };
 
 		this.roles = {
 			viewers: new IdPGroup(this, "viewers", { name: "grafana-viewers", displayName: "Grafana viewers" }),
@@ -94,6 +123,7 @@ export class GrafanaChart extends Chart {
 			repository: { url: "https://grafana-community.github.io/helm-charts" },
 			chart: "grafana",
 			version: VERSION,
+			dependsOn: system.prometheusOperator ? [system.prometheusOperator.crds] : undefined,
 			values: {
 				"grafana.ini": {
 					server: { root_url: this.url },
@@ -218,25 +248,27 @@ export class GrafanaChart extends Chart {
 				dashboardProviders: {
 					"dashboardproviders.yaml": {
 						apiVersion: 1,
-						providers: [
-							{
-								name: "kubernetes",
-								folder: "Kubernetes",
-								type: "file",
-								disableDeletion: true,
-								options: { path: "/var/lib/grafana/dashboards/kubernetes" },
-							},
-						],
+						providers: Object.keys(dashboards).map((folder) => ({
+							name: folder,
+							folder,
+							type: "file",
+							disableDeletion: true,
+							options: { path: `/var/lib/grafana/dashboards/${folder}` },
+						})),
 					},
 				},
-				dashboards: {
-					kubernetes: Object.fromEntries(
-						DASHBOARDS.map(([name, gnetId, revision]) => [
-							name,
-							{ gnetId, revision, datasource: [{ name: "DS_PROMETHEUS", value: "prometheus" }] },
-						]),
-					),
-				},
+				dashboards: Object.fromEntries(
+					Object.entries(dashboards).map(([folder, inFolder]) => [
+						folder,
+						Object.fromEntries(
+							Object.entries(inFolder).map(([name, source]) => [
+								name,
+								{ ...source, datasource: [{ name: "DS_PROMETHEUS", value: "prometheus" }] },
+							]),
+						),
+					]),
+				),
+				serviceMonitor: { enabled: true },
 			},
 		});
 
