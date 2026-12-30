@@ -70,7 +70,7 @@ export class PocketIDChart extends Chart {
 
 		this.internalUrl = `http://${this.instance.name}.${props.namespace}.svc:${PORT}`;
 
-		this.vhost = new VirtualHost(this, "vhost", { hostnames: [hostname] });
+		this.vhost = new VirtualHost(this, "vhost", { hostnames: [hostname], access: "public" });
 		this.route = new HttpRoute(this, "route", {
 			spec: {
 				parentRefs: this.vhost.refs.https,
