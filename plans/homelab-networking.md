@@ -147,7 +147,9 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
 ### Keeping the VPS patched and secure
 
 - **Rebuilt, not patched in place:**
-    - `replaceAfter: "30 days"` rebuilds the Droplet monthly on DigitalOcean's current Ubuntu LTS image.
+    - `replaceAfter: "30 days"` rebuilds the Droplet on DigitalOcean's current Ubuntu LTS image at the first `alchemy deploy` after it's 30 days old. Alchemy isn't a controller, so nothing happens without a deploy.
+    - A Prometheus alert fires when the Droplet has been up for more than 35 days (node-exporter's boot time), as a reminder to deploy.
+    - Automating the deploy (a CronJob in the homelab running `alchemy deploy`) would give the cluster the edge's credentials, so it waits.
     - Between rebuilds, `unattended-upgrades` installs security updates daily and reboots at 4 am when a kernel or libc update needs it.
     - Major OS upgrades are an image change in code (e.g. the next LTS), which also replaces the Droplet.
 - **Containers pinned and updated by PR:**
@@ -161,9 +163,14 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
     - Docker publishes only those ports. Containers run as non-root where NetBird's images allow, with read-only root filesystems where possible.
     - `netbird.<domain>` is DNS-only, not proxied: NetBird's gRPC and UDP don't go through Cloudflare's proxy.
 - **Knowing when something's wrong:**
-    - The homelab's Prometheus probes NetBird's endpoints from outside (blackbox exporter, already in the TODO) and alerts to Discord.
+    - **Metrics over NetBird.**
+        - The VPS is a NetBird peer itself (a client container, tagged `edge`), and runs node-exporter. NetBird's management and signal metrics endpoints stay off the public interface, so they're only reachable over WireGuard. The Cloud Firewall needs no new ports.
+        - Prometheus gets a NetBird sidecar (prometheus-operator's `containers` on the `Prometheus` resource), so only the Prometheus pod has a route to NetBird addresses. Its setup key is reusable and makes ephemeral peers, from the edge app via 1Password.
+        - A NetBird policy lets the `monitoring` group reach `edge` on the metrics ports only.
+        - A `ScrapeConfig` scrapes the VPS's NetBird address. If the VPS or its NetBird breaks, `TargetDown` fires.
+        - Logs could come later the same way, to Loki.
+    - The homelab's Prometheus also probes NetBird's public endpoints from outside (blackbox exporter, already in the TODO) and alerts to Discord.
     - DigitalOcean's uptime checks (Alchemy supports them) cover the homelab itself being down.
-    - The VPS ships logs and metrics to Loki and Prometheus over the VPN, with a small Alloy container (nice to have, later).
 - **Backups:** volume snapshots, weekly, from Alchemy. Also NetBird's database to the NAS's S3 once it exists (on the NAS list).
 
 ### Later: game servers
@@ -211,6 +218,9 @@ For the VPN's routing peers (on the cluster for now):
 ├─ system: SystemChartsConstruct ("sys")
 │  └─ multus: MultusChart ("multus")               // Multus and the macvlan plugin; Cilium cni.exclusive: false
 └─ core: CoreChartsConstruct ("core")
+   ├─ metrics: MetricsChart                        // existing
+   │  ├─ prometheus: Prometheus                    // + a NetBird sidecar (overlay), real cluster only
+   │  └─ edge: ScrapeConfig ("edge")               // the VPS over NetBird: node-exporter, NetBird
    └─ vpn: VPNChart ("vpn")                        [ns netbird, real cluster only]
       ├─ trusted: NetBirdRoutingPeer ("trusted")   // custom construct over:
       │  ├─ attachment: NetworkAttachmentDefinition ("attachment")   // macvlan on the VLAN 10 link, .2
@@ -249,11 +259,12 @@ Stack ("edge")
 5. **external-dns with UniFi.** You create `unifi-api-key`.
 6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and DNS records. Then the `cloudflared` chart in the homelab. Pocket ID goes public.
 7. **`apps/edge`:** the DigitalOcean Droplet and NetBird.
-8. **The routing peers:** Talos VLAN links, Multus, `VPNChart`, and NetBird's routes, distribution groups and nameservers (from the edge app). The switch ports for the servers need the VLANs tagged (home-network or the UniFi UI, since port assignments are managed in the UI).
-9. **Docs:** `docs/networking.md` and the edge app's README. Then delete this plan.
+8. **Edge metrics:** the VPS as an `edge` peer with node-exporter, the Prometheus sidecar, the policy and the `ScrapeConfig`, and the "deploy the edge" alert.
+9. **The routing peers:** Talos VLAN links, Multus, `VPNChart`, and NetBird's routes, distribution groups and nameservers (from the edge app). The switch ports for the servers need the VLANs tagged (home-network or the UniFi UI, since port assignments are managed in the UI).
+10. **Docs:** `docs/networking.md` and the edge app's README. Then delete this plan.
 
 - Steps 6–7 create real resources, and step 7 is billed: you run `alchemy deploy` (or I do, when you say so).
-- Steps 4, 5, 6's chart and 8 only show on the real cluster: you apply them (`just talos-apply`, `just deploy`) when the servers are up.
+- Steps 4, 5, 6's chart, 8 and 9 only show on the real cluster: you apply them (`just talos-apply`, `just deploy`) when the servers are up.
 
 ## Alternatives considered
 
