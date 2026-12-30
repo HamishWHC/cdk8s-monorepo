@@ -1,8 +1,12 @@
+import { Chart } from "cdk8s";
 import { Construct } from "constructs";
 import { getRootConstruct } from "../charts";
 import { getOrCreateCertificate } from "../charts/system/certificate-store";
+import type { EnvoyGatewayChart } from "../charts/system/envoy-gateway";
+import { DnsEndpoint, DnsEndpointSpecEndpointsRecordType } from "../imports/externaldns.k8s.io";
 import {
 	Gateway,
+	GatewaySpecListenersAllowedRoutesNamespacesFrom,
 	GatewaySpecListenersTlsMode,
 	HttpRoute,
 	HttpRouteSpecRulesFiltersRequestRedirectScheme,
@@ -11,26 +15,34 @@ import {
 	type GatewaySpecListeners,
 	type HttpRouteSpecParentRefs,
 } from "../imports/gateway.networking.k8s.io";
+import { getConfig } from "../schema/config";
 import { LABEL_BASE } from "../utils/common-metadata";
 import { PUBLIC_PORT, type EnvoyGatewayClass } from "./envoy-gateway-class";
 
 /**
- * - `lan`: only from the LAN and the VPN (UniFi's DNS resolves the hostname to the gateway's LAN address). From
- *   outside, the tunnel's catch-all answers with the "LAN or VPN only" page instead.
+ * - `lan`: only from the LAN and the VPN (the LAN DNS resolves the hostname to the gateway's LAN address). From
+ *   outside, it answers with the "LAN or VPN only" page, unless `lanOnlyPage` is off.
  * - `public`: from the LAN and the VPN, and from outside through the Cloudflare tunnel.
  */
 export type Access = "lan" | "public";
 
 /**
- * Which clients a Gateway serves, on `VirtualHost`'s Gateways: `lan` or `public`. The LAN DNS publishes the `lan`
- * Gateways' hostnames. Gateways without it (e.g. the LAN-only page's catch-all) get no records.
+ * What a `VirtualHost` Gateway serves: `lan` (the app, to LAN and VPN clients), `public` (the app, through the tunnel)
+ * or `lan-only-page` (the LAN-only page, through the tunnel). The LAN DNS publishes the `lan` Gateways' hostnames.
  */
 export const GATEWAY_ACCESS_LABEL = `${LABEL_BASE}/gateway-access`;
+export type GatewayAccess = Access | "lan-only-page";
 
 export interface VirtualHostProps {
 	hostnames: string[];
 	/** @default "lan" */
 	access?: Access;
+	/**
+	 * For `lan` access: whether the hostnames also get a public record to the tunnel, where they answer with the "LAN or
+	 * VPN only" page, rather than not resolving outside.
+	 * @default the config's `network.lanOnlyPage`
+	 */
+	lanOnlyPage?: boolean;
 	/** @default the Envoy Gateway chart's */
 	gatewayClass?: EnvoyGatewayClass;
 	/**
@@ -49,6 +61,10 @@ function ref(gateway: Gateway) {
 	return { name: gateway.name, kind: gateway.kind, group: gateway.apiGroup };
 }
 
+function accessLabel(access: GatewayAccess) {
+	return { labels: { [GATEWAY_ACCESS_LABEL]: access } };
+}
+
 /**
  * The Gateways for an app's hostnames. Attach the app's routes to `refs.https`, which spans every Gateway the app's
  * `access` asks for.
@@ -58,8 +74,16 @@ export class VirtualHost extends Construct {
 	gatewayClass: EnvoyGatewayClass;
 	/** HTTP and HTTPS per hostname, reached through UniFi's DNS. */
 	lan: Gateway;
-	/** HTTPS per hostname on the public port, which only the tunnel can reach. */
+	/**
+	 * HTTPS per hostname on the public port, which only the tunnel can reach: the app with `public` access, or the
+	 * LAN-only page with `lanOnlyPage`.
+	 */
 	public?: Gateway;
+	/**
+	 * The hostnames' public records, with `public`, when the cluster manages public DNS (`dns.enable`). Their target is
+	 * the tunnel, which the public external-dns fills in.
+	 */
+	publicRecord?: DnsEndpoint;
 
 	refs: Record<"gateways" | "http" | "https", HttpRouteSpecParentRefs[]>;
 	httpRedirectorRoute?: HttpRoute;
@@ -77,7 +101,10 @@ export class VirtualHost extends Construct {
 			port: props.ports?.http ?? 80,
 			protocol: "HTTP",
 		}));
-		const httpsListeners = (port: number): GatewaySpecListeners[] =>
+		const httpsListeners = (
+			port: number,
+			allowedRoutes?: GatewaySpecListeners["allowedRoutes"],
+		): GatewaySpecListeners[] =>
 			props.hostnames.map((hostname) => ({
 				name: `https-${hostname}`,
 				hostname,
@@ -87,32 +114,65 @@ export class VirtualHost extends Construct {
 					mode: GatewaySpecListenersTlsMode.TERMINATE,
 					certificateRefs: [getOrCreateCertificate(this, hostname).secretRef],
 				},
+				allowedRoutes,
 			}));
 
 		const lanHttpsListeners = httpsListeners(props.ports?.https ?? 443);
 		this.lan = new Gateway(this, "lan", {
-			metadata: { labels: { [GATEWAY_ACCESS_LABEL]: "lan" } },
+			metadata: accessLabel("lan"),
 			spec: {
 				gatewayClassName: this.gatewayClass.gatewayClass.name,
 				listeners: [...httpListeners, ...lanHttpsListeners],
 			},
 		});
 
-		const publicHttpsListeners = this.access === "public" ? httpsListeners(PUBLIC_PORT) : [];
+		const config = getConfig(this);
+		const lanOnlyPage = this.access === "lan" && (props.lanOnlyPage ?? config.network.lanOnlyPage);
+		let publicHttpsListeners: GatewaySpecListeners[] = [];
 		if (this.access === "public") {
+			publicHttpsListeners = httpsListeners(PUBLIC_PORT);
 			this.public = new Gateway(this, "public", {
-				metadata: { labels: { [GATEWAY_ACCESS_LABEL]: "public" } },
+				metadata: accessLabel("public"),
+				spec: { gatewayClassName: this.gatewayClass.gatewayClass.name, listeners: publicHttpsListeners },
+			});
+		} else if (lanOnlyPage) {
+			// The page's route is in the Envoy Gateway chart, so the listeners let routes from there attach.
+			const lanOnly = lanOnlyFallbackOf(this.gatewayClass);
+			this.public = new Gateway(this, "public", {
+				metadata: accessLabel("lan-only-page"),
 				spec: {
 					gatewayClassName: this.gatewayClass.gatewayClass.name,
-					listeners: publicHttpsListeners,
+					listeners: httpsListeners(PUBLIC_PORT, {
+						namespaces: {
+							from: GatewaySpecListenersAllowedRoutesNamespacesFrom.SELECTOR,
+							selector: { matchLabels: { "kubernetes.io/metadata.name": lanOnly.namespace } },
+						},
+					}),
+				},
+			});
+			lanOnly.attach(this.public);
+		}
+
+		if (this.public && config.dns.enable) {
+			this.publicRecord = new DnsEndpoint(this, "public-record", {
+				metadata: {},
+				spec: {
+					endpoints: props.hostnames.map((hostname) => ({
+						dnsName: hostname,
+						// Becomes a CNAME to the tunnel: target-less records get the public external-dns's default target,
+						// whose type it infers. Not "CNAME": external-dns 0.24 drops target-less CNAMEs before defaults apply.
+						recordType: DnsEndpointSpecEndpointsRecordType.A,
+					})),
 				},
 			});
 		}
 
 		const listenerRefs = (gateway: Gateway | undefined, listeners: GatewaySpecListeners[]) =>
 			gateway ? listeners.map((listener) => ({ ...ref(gateway), sectionName: listener.name })) : [];
+		// The page Gateway isn't the app's: its routes don't attach there.
+		const appGateways = [this.lan, ...(this.access === "public" && this.public ? [this.public] : [])];
 		this.refs = {
-			gateways: [this.lan, ...(this.public ? [this.public] : [])].map(ref),
+			gateways: appGateways.map(ref),
 			http: listenerRefs(this.lan, httpListeners),
 			https: [...listenerRefs(this.lan, lanHttpsListeners), ...listenerRefs(this.public, publicHttpsListeners)],
 		};
@@ -138,4 +198,11 @@ export class VirtualHost extends Construct {
 			});
 		}
 	}
+}
+
+/** The LAN-only page in the gateway class's chart. */
+function lanOnlyFallbackOf(gatewayClass: EnvoyGatewayClass) {
+	const chart: Partial<EnvoyGatewayChart> = Chart.of(gatewayClass);
+	if (chart.lanOnly) return chart.lanOnly;
+	throw new Error("The gateway class must be in an EnvoyGatewayChart, which has the LAN-only page.");
 }
