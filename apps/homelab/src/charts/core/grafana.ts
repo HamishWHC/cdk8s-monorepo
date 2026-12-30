@@ -31,7 +31,7 @@ const has = (group: IdPGroup) => `contains(groups[*], '${group.name}')`;
 
 export interface GrafanaChartProps extends NamespacedChartProps {
 	/** Where the provisioned datasources are. */
-	datasources: { prometheus: string; loki: string; tempo: string };
+	datasources: { prometheus: string; alertmanager: string; loki: string; tempo: string };
 	/** Where Grafana sends its own traces: an OTLP gRPC endpoint, as `host:port`. */
 	otlpEndpoint: string;
 	pocketId: PocketIDChart;
@@ -156,6 +156,13 @@ export class GrafanaChart extends Chart {
 									timeInterval: "30s",
 									exemplarTraceIdDestinations: [{ name: "trace_id", datasourceUid: "tempo" }],
 								},
+							},
+							{
+								name: "Alertmanager",
+								uid: "alertmanager",
+								type: "alertmanager",
+								url: props.datasources.alertmanager,
+								jsonData: { implementation: "prometheus", handleGrafanaManagedAlerts: false },
 							},
 							{
 								name: "Loki",

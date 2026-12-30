@@ -1,14 +1,17 @@
 import { Chart, Include } from "cdk8s";
 import type { Construct } from "constructs";
 import { getSystemCharts } from "..";
+import { Alertmanager } from "../../constructs/alertmanager";
 import { ControlPlaneMonitors } from "../../constructs/control-plane-monitors";
 import { HelmRelease } from "../../constructs/helm-release";
+import { OnePasswordSecret } from "../../constructs/one-password-secret";
 import { Prometheus } from "../../constructs/prometheus";
 import {
 	ServiceMonitor,
 	ServiceMonitorSpecEndpointsRelabelingsAction,
 	ServiceMonitorSpecEndpointsScheme,
 } from "../../imports/monitoring.coreos.com";
+import { isLocal } from "../../utils/environment";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace, labelNamespace } from "../system/namespaces";
 
@@ -36,6 +39,9 @@ const KUBELET_PATHS = ["/metrics", "/metrics/cadvisor", "/metrics/probes", "/met
  */
 export class MetricsChart extends Chart {
 	prometheus: Prometheus;
+	/** The Discord webhook alerts go to, from 1Password. Not on local clusters, whose vault doesn't have it. */
+	discordWebhook?: OnePasswordSecret<"webhookUrl">;
+	alertmanager: Alertmanager;
 	kubeStateMetrics: HelmRelease;
 	nodeExporter: HelmRelease;
 	kubelet: ServiceMonitor;
@@ -54,8 +60,17 @@ export class MetricsChart extends Chart {
 			throw new Error("MetricsChart needs prometheus-operator, which only exists with `features.monitoring`.");
 		}
 
-		// Tempo writes the metrics it derives from traces (service graphs, span metrics).
-		this.prometheus = new Prometheus(this, "prometheus", { remoteWriteReceiver: true });
+		if (!isLocal(this)) {
+			this.discordWebhook = new OnePasswordSecret(this, "alertmanager-discord", { keys: ["webhookUrl"] });
+		}
+		this.alertmanager = new Alertmanager(this, "alertmanager", {
+			discordWebhookUrl: this.discordWebhook?.keyRef("webhookUrl"),
+		});
+		this.prometheus = new Prometheus(this, "prometheus", {
+			// Tempo writes the metrics it derives from traces (service graphs, span metrics).
+			remoteWriteReceiver: true,
+			alertmanager: this.alertmanager.serviceRef,
+		});
 
 		// Both add ServiceMonitors, so they wait for the CRDs.
 		this.kubeStateMetrics = new HelmRelease(this, "kube-state-metrics", {

@@ -46,6 +46,7 @@ export class CoreChartsConstruct extends Construct {
 				...monitoring,
 				datasources: {
 					prometheus: this.metrics.prometheus.url,
+					alertmanager: this.metrics.alertmanager.url,
 					loki: this.logs.lokiUrl,
 					tempo: this.traces.tempoUrl,
 				},

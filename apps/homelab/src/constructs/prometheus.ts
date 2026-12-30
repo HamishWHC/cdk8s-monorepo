@@ -2,6 +2,7 @@ import { Construct } from "constructs";
 import { KubeClusterRole, KubeClusterRoleBinding, KubeServiceAccount } from "../imports/k8s";
 import {
 	Prometheus as PrometheusResource,
+	PrometheusSpecAlertingAlertmanagersPort,
 	PrometheusSpecStorageVolumeClaimTemplateSpecResourcesRequests,
 } from "../imports/monitoring.coreos.com";
 import { namespaceOf } from "../charts/system/namespaces";
@@ -16,6 +17,8 @@ export interface PrometheusProps {
 	storage?: string;
 	/** Accept remote writes at `<url>/api/v1/write`, e.g. from Tempo's metrics generator. @default false */
 	remoteWriteReceiver?: boolean;
+	/** Where firing alerts go. @default nowhere */
+	alertmanager?: { name: string; namespace: string; port: string };
 }
 
 /**
@@ -70,6 +73,16 @@ export class Prometheus extends Construct {
 				// Exemplars link metrics to the traces they came from (e.g. Hubble's HTTP metrics, Tempo's span metrics).
 				enableFeatures: ["exemplar-storage"],
 				serviceAccountName: this.serviceAccount.name,
+				alerting: props.alertmanager
+					? {
+							alertmanagers: [
+								{
+									...props.alertmanager,
+									port: PrometheusSpecAlertingAlertmanagersPort.fromString(props.alertmanager.port),
+								},
+							],
+						}
+					: undefined,
 				retention: props.retention ?? "30d",
 				storage: {
 					volumeClaimTemplate: {
