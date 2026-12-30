@@ -3,6 +3,7 @@ import type { Construct } from "constructs";
 import type { OTLPServiceRef } from "../../constructs/envoy-gateway-class";
 import { HelmRelease } from "../../constructs/helm-release";
 import { ReferenceGrant } from "../../imports/gateway.networking.k8s.io";
+import { IntOrString, KubeService } from "../../imports/k8s";
 import type { NamespacedChartProps } from "../../utils/types";
 import { addNamespace } from "../system/namespaces";
 
@@ -11,6 +12,13 @@ const ALLOY_VERSION = "1.17.0";
 const LOKI_PORT = 3100;
 const OTLP_GRPC_PORT = 4317;
 const OTLP_HTTP_PORT = 4318;
+
+/**
+ * Alloy's OTLP gRPC endpoint for the kubelet and etcd, which run on the host network without the cluster's DNS: a fixed
+ * address in the service subnet (Talos's default, 10.96.0.0/12), the same on every node. talos/patches/controlplane.yaml
+ * uses it.
+ */
+export const NODE_OTLP_IP = "10.96.0.43";
 
 export interface LogsChartProps extends NamespacedChartProps {
 	/** prometheus-operator's CRDs, for the charts' ServiceMonitors. */
@@ -35,6 +43,8 @@ export class LogsChart extends Chart {
 	readonly otlpHttpEndpoint: string;
 	loki: HelmRelease;
 	alloy: HelmRelease;
+	/** See `NODE_OTLP_IP`. */
+	nodeOtlpService: KubeService;
 	/** Lets Envoy Gateway's proxies in other namespaces send traces to Alloy, one per namespace. */
 	private otlpGrants = new Map<string, ReferenceGrant>();
 
@@ -120,6 +130,28 @@ export class LogsChart extends Chart {
 					},
 				},
 				serviceMonitor: { enabled: true },
+			},
+		});
+
+		this.nodeOtlpService = new KubeService(this, "node-otlp", {
+			metadata: {
+				name: "alloy-node-otlp",
+				// kapp adds its app label to selectors by default, which pods Helm made lack.
+				annotations: { "kapp.k14s.io/disable-default-label-scoping-rules": "" },
+			},
+			spec: {
+				clusterIp: NODE_OTLP_IP,
+				// Each node's kubelet and etcd send to that node's Alloy.
+				internalTrafficPolicy: "Local",
+				selector: { "app.kubernetes.io/name": "alloy", "app.kubernetes.io/instance": "alloy" },
+				ports: [
+					{
+						name: "otlp-grpc",
+						port: OTLP_GRPC_PORT,
+						targetPort: IntOrString.fromNumber(OTLP_GRPC_PORT),
+						appProtocol: "kubernetes.io/h2c",
+					},
+				],
 			},
 		});
 	}
