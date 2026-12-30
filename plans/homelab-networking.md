@@ -1,7 +1,7 @@
 # Homelab networking: DNS, LAN and public gateways, tunnel, VPN
 
 Repo: cdk8s-monorepo (apps/homelab, new apps/edge)
-Status: proposed
+Status: in progress
 Depends on: none
 
 ## Goal
@@ -72,7 +72,7 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
 - **LAN:** external-dns 0.24 (chart 1.24) in its own chart, on the real cluster only (`dns.enable`), with the [UniFi webhook](https://github.com/home-operations/external-dns-unifi-webhook) 0.11 as a sidecar.
     - It reads routes on `lan` Gateways (`--gateway-label-filter`), which means every app, and writes an A record per hostname, pointing at the address in the Gateway's status.
     - UniFi (dnsmasq) can't do wildcards, so every hostname gets its own record, which external-dns does anyway.
-    - It authenticates with a UniFi API key, from the 1Password item `unifi-api-key`. It needs UniFi Network ≥ 9 and is tested on 10.x: check my console's version.
+    - It authenticates with a UniFi API key, from the 1Password item `unifi-api-key`. It needs UniFi Network ≥ 9 and is tested on 10.x. My console runs 11.1.65, so that's checked when it first runs.
 - **Public:** a proxied wildcard CNAME `*.<domain>` to the tunnel (`<tunnel ID>.cfargotunnel.com`), plus records for the VPS (`netbird.<domain>`). It's static, so no external-dns instance is needed for Cloudflare. It's created by the edge app with Alchemy's Cloudflare provider, or by the homelab's tunnel chart (see Work).
 - **Pods** resolve app hostnames through the node's resolver, which is UniFi, so they get the LAN IP, and Cilium handles it in-cluster. Nothing else is needed (the k3s-only `coredns-custom` trick doesn't apply).
 - **Local clusters** keep their `*.k3d.hamishwhc.com` → 127.0.0.1 names, with external-dns off.
@@ -81,8 +81,8 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
 
 - **`cloudflared` runs in the cluster**, in its own chart (`cloudflare-tunnel`), with two replicas.
     - It uses a locally managed config (a ConfigMap): `*.<domain>` → `https://<envoy service>:8443`, with `originServerName` so TLS verifies against the wildcard certificate.
-    - Its credentials come from 1Password.
-- **The tunnel itself** (its ID and credentials) is created by the edge app through Cloudflare's API, and the credentials are pushed to 1Password, so there's no dashboard step.
+    - It runs with the tunnel's token (`cloudflared tunnel run --token`), from 1Password, alongside that config.
+- **The tunnel itself** is created by the edge app (Alchemy's `Tunnel`, with `configSrc: "local"`), and its token is pushed to 1Password, so there's no dashboard step.
 - **Limits:**
     - Video is against Cloudflare's terms on the free plan, so Jellyfin is used over the VPN.
     - Uploads may be limited to 100 MB per request (unverified).
@@ -91,26 +91,31 @@ The UniFi config lives in home-network (Alchemy, with my alchemy-unifi provider)
 
 ### VPN: NetBird on the VPS
 
-- **The control plane** runs on the VPS: management, signal, relay and STUN in one, with its embedded identity provider in front of Pocket ID.
-- **Groups come from Pocket ID:** JWT group sync reads the `groups` claim on each login, creates matching NetBird groups, and access policies refer to them. A group change applies at the user's next login.
+- **The control plane** runs on the VPS: NetBird 0.86's `netbird-server` (management, signal, the relay over WebSocket on 443, and STUN on UDP 3478, in one process) with its embedded identity provider (Dex), plus the dashboard and Traefik.
+- **Pocket ID is an identity provider in NetBird** (type `pocketid`): a confidential client with PKCE off, redirecting to `https://netbird.<domain>/oauth2/callback`. So `OIDCClient` needs a way to turn PKCE off.
+- **Groups come from Pocket ID:** JWT group sync reads the `groups` claim at each login and adds the user to matching NetBird groups (`groups_propagation_enabled`, so their existing devices follow).
+    - Synced groups only exist after someone in them has logged in, and the API can't create them: an API-made group with the same name stops the sync.
+    - So the NetBird provider looks them up by name. A policy on a group nobody has logged in with yet waits for the next deploy, and the provider never deletes synced groups.
 - **VPN users come out in Trusted, Untrusted or Management**, so UniFi's firewall treats them like devices on those networks:
     - **One routing peer per VLAN.** A routing peer masquerades, so traffic it forwards comes from its own address, in its own VLAN.
-    - **Each peer has a route for the home networks** (`192.168.0.0/16`). The routes overlap, so a client uses one at a time.
-    - **Distribution groups decide which routes a user's devices get:** I get Trusted and Management, and friends get Untrusted only.
-    - **I choose between mine** with NetBird's route selection (client ≥ 0.27.4): `netbird routes select <route>`, or the checkboxes in the tray app. Selecting one turns off the overlapping others. Trusted is the default.
+    - **NetBird Networks, not routes** (routes are deprecated): one Network per VLAN (`trusted`, `untrusted`, `management`), each with its routing peer and a resource for the home networks (`192.168.0.0/16`). Resource names are unique, so each overlapping resource shows up separately on the client.
+    - **Access policies decide who gets which.** Networks have no distribution groups: a device only gets a resource's route if a policy lets it in. `admins` (me) get Trusted and Management, and `friends` get Untrusted.
+    - **I choose between mine** with `netbird networks select <name>`, or Advanced → Resources in the GUI. Trusted is the default; how the client picks between overlapping selected resources is checked in step 9.
     - **DNS:** NetBird's nameserver groups send the homelab's domain to the UniFi gateway, so VPN users get the same split DNS as the LAN.
 - **Where the routing peers run: on the cluster for now, a dedicated device later** (TODO).
     - **Talos:** a `VLANConfig` per VLAN (Trusted 10, Untrusted 11, Management 1) on each node's NIC, with no address. The node itself isn't on those networks; the link only carries the pods' traffic. The servers' switch ports carry those VLANs tagged, with Homelab untagged.
     - **Pods:** each peer is a NetBird container with a second interface from **Multus** (a macvlan on that VLAN's link).
         - It has a fixed address in `.2`–`.5`, below every network's DHCP range.
         - Its route for `192.168.0.0/16` goes out that interface. Its default route stays on Cilium, so it reaches the VPS through the cluster.
+        - It runs NetBird in netstack (userspace) mode: no capabilities, no TUN device and no `ip_forward` sysctl. It forwards from its own sockets, which is masquerading anyway. Kernel mode, if netstack is too slow, needs `NET_ADMIN` and an unsafe sysctl allowed in Talos's kubelet config.
         - Cilium needs `cni.exclusive: false` to coexist with Multus.
     - **Risks:** the servers' ports reach my own and guests' networks, so a compromised node could join them. The peers die with Kubernetes, and then Teleport is the fallback. Both go away with the dedicated device.
     - **Later:** a Raspberry Pi (or the NAS) on a trunk port runs the same peers in containers, and survives the homelab being down.
-- **With Pocket ID down,** logged-in devices keep working until their login expires.
-    - Login expiry is set long (e.g. 180 days).
-    - The routing peers use setup keys, not Pocket ID, and don't expire.
-    - Whether NetBird's embedded identity provider can keep a local account as a way in when Pocket ID is down: to verify.
+- **With Pocket ID down:**
+    - Connected devices keep their tunnels.
+    - Devices logged in through Pocket ID can't log in again once their login expires (24 hours by default), so the expiry is set long (e.g. 180 days).
+    - The routing peers and the VPS use setup keys, not Pocket ID, and don't expire.
+    - **The fallback is NetBird's owner account**, a local user in its embedded identity provider with a password from 1Password. Local sign-in always shows next to Pocket ID, and local users skip group sync, so I can always get into the dashboard. Pocket ID users' dashboard sessions may end until it's back.
 
 ### The edge VPS: `apps/edge`
 
@@ -131,18 +136,23 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
     - BinaryLane is half the price and Australian, but needs a custom Alchemy provider (Alchemy supports them: `reconcile`, `delete` and `list` over its REST API), and IP portability is unknown.
     - OVH's 500 GB cap rules it out for game relaying.
 - **Resources:**
-    - A Droplet, a reserved IP, and a firewall allowing TCP 80 and 443 and NetBird's UDP ports (3478 and the relay), and later game ports.
-    - A block-storage volume for NetBird's database, so a replaced Droplet keeps it.
+    - A Droplet, a reserved IP, and a firewall allowing TCP 443 and UDP 3478 (STUN), and later game ports. Port 80 isn't needed: Traefik gets its certificate through TLS-ALPN on 443. The firewall selects the Droplet by tag, so a replacement is covered from its first boot.
+    - A block-storage volume for NetBird's database, so a replaced Droplet keeps it. It's attached through the Droplet's `volumes`, so Alchemy deletes the old Droplet before creating the new one, and only one NetBird ever has the database open. That's a few minutes of control-plane downtime per rebuild.
 - **Software, with no SSH:** the Droplet is never logged in to or changed after boot.
-    - Its cloud-init (`userData`, rendered in TypeScript) installs Docker, mounts the volume, writes the compose and config files, and starts NetBird.
-    - Any change to it replaces the Droplet, which Alchemy does. The reserved IP moves across and the volume reattaches, so a change costs a minute or two of VPN control-plane downtime. Connected peers keep their tunnels meanwhile.
-    - NetBird's own settings (the Pocket ID connection, group sync, policies, routes, nameservers, setup keys) go through its management API over HTTPS, from Alchemy custom resources.
-- **No clickops:** the Cloudflare tunnel and DNS records come through Cloudflare's API, and setup keys and the tunnel's credentials are pushed to 1Password.
+    - Its cloud-init (`userData`, rendered in TypeScript) installs Docker, mounts the volume, writes the compose and config files, and starts NetBird: `netbird-server`, the dashboard, Traefik, a NetBird client (see metrics) and node-exporter.
+    - Any change to it replaces the Droplet, which Alchemy does. The reserved IP moves across in one step and the volume reattaches. Connected peers keep their tunnels meanwhile.
+- **Bootstrap, headless:**
+    - On the first boot (no database on the volume yet), cloud-init starts `netbird-server` with `NB_SETUP_PAT_ENABLED` and calls `POST /api/setup` over the compose network before starting Traefik, so nothing outside can reach the unauthenticated setup endpoint first. That creates the owner account (the local fallback) and a short-lived token.
+    - With that token it creates a service user for Alchemy, and writes the service user's token to the `edge` vault. So the Droplet's 1Password token can write to that vault, and only that one.
+    - NetBird's settings (the Pocket ID provider, group sync, Networks, policies, nameservers, setup keys, login expiry) then come from a custom Alchemy provider over its REST API, like alchemy-unifi. It reads the service user's token from 1Password, waiting for it on the first deploy.
+- **No clickops:** the Cloudflare tunnel and DNS records come through Cloudflare's API, and setup keys and the tunnel's token are pushed to 1Password.
 - **Secrets:**
     - The DigitalOcean and Cloudflare tokens come from 1Password through secretspec, like the homelab.
-    - The VPS's own secrets (NetBird's datastore encryption key, its relay secret, its Pocket ID client secret) shouldn't sit in `userData`, which DigitalOcean's API and metadata service show to anyone with the account or a foothold on the box. Instead, cloud-init has a 1Password service-account token that can only read an `edge` vault, and fetches the rest at boot.
-    - What the cluster needs (the tunnel's credentials, the routing peers' setup keys) is pushed to 1Password for ESO.
-- **Alchemy state** goes in `Cloudflare.state()`, not in the repo. Alchemy has no DigitalOcean state store.
+    - The VPS's own secrets (NetBird's store encryption key, its owner password, its Pocket ID client secret) shouldn't sit in `userData`, which DigitalOcean's API and metadata service show to anyone with the account or a foothold on the box. Instead, cloud-init has a 1Password service-account token that can only read an `edge` vault, and fetches the rest at boot.
+    - What the cluster needs (the tunnel's token, the routing peers' and Prometheus's setup keys) is pushed to 1Password for ESO. Alchemy's 1Password package only reads, so a small custom resource writes items with 1Password's SDK.
+    - The store encryption key lives only in 1Password: without it NetBird's encrypted user data can't be recovered.
+- **Alchemy state** goes in `Cloudflare.state()`, not in the repo. Alchemy has no DigitalOcean state store. It's created once with `alchemy state bootstrap`; CI fails rather than create it.
+- **Alchemy is still beta** (2.0.0-beta.88, the first release with the DigitalOcean package), with breaking changes in every release. `apps/edge` pins it exactly, with Effect 4.2. home-network stays on beta.84 until it's worth upgrading it and alchemy-unifi.
 
 ### Keeping the VPS patched and secure
 
@@ -154,25 +164,26 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
     - Between rebuilds, `unattended-upgrades` installs security updates daily and reboots at 4 am when a kernel or libc update needs it.
     - Major OS upgrades are an image change in code (e.g. the next LTS), which also replaces the Droplet.
 - **Containers pinned and updated by PR:**
-    - NetBird's images are pinned by version and digest in `apps/edge`.
+    - NetBird's images (0.86.1 now) and Traefik's are pinned by version and digest in `apps/edge`. NetBird's quickstart uses `latest`.
     - Renovate opens PRs for new versions, here and for the homelab's charts and images. The repo has no Renovate yet, so that's its own small step.
     - Merging and running `alchemy deploy` rolls them out, which replaces the Droplet.
     - Deploys are manual from my machine until the move to the new repo. After that, GitHub Actions deploys on a schedule, with the edge's credentials (the 1Password service-account token, the Cloudflare and DigitalOcean tokens) as repo secrets. That's the edge's only, never the homelab's.
 - **Attack surface:**
-    - DigitalOcean's Cloud Firewall allows only TCP 443 and 80 (NetBird's management, signal and dashboard, and ACME) and NetBird's UDP ports (3478 for STUN, and the relay). Nothing else, including SSH.
+    - DigitalOcean's Cloud Firewall allows only TCP 443 (NetBird's management, signal, relay, dashboard and identity provider, and ACME) and UDP 3478 (STUN). Nothing else, including SSH.
     - `sshd` is disabled. Break-glass is DigitalOcean's web console with a root password from 1Password, or simply replacing the Droplet.
-    - Docker publishes only those ports. Containers run as non-root where NetBird's images allow, with read-only root filesystems where possible.
+    - Docker publishes those ports, plus the metrics ports, which the Cloud Firewall blocks from outside (see below). Containers run as non-root where NetBird's images allow, with read-only root filesystems where possible.
     - `netbird.<domain>` is DNS-only, not proxied: NetBird's gRPC and UDP don't go through Cloudflare's proxy.
 - **Knowing when something's wrong:**
     - **Metrics over NetBird.**
-        - The VPS is a NetBird peer itself (a client container, tagged `edge`), and runs node-exporter. NetBird's management and signal metrics endpoints stay off the public interface, so they're only reachable over WireGuard. The Cloud Firewall needs no new ports.
-        - Prometheus gets a NetBird sidecar (prometheus-operator's `containers` on the `Prometheus` resource), so only the Prometheus pod has a route to NetBird addresses. Its setup key is reusable and makes ephemeral peers, from the edge app via 1Password.
-        - A NetBird policy lets the `monitoring` group reach `edge` on the metrics ports only.
-        - A `ScrapeConfig` scrapes the VPS's NetBird address. If the VPS or its NetBird breaks, `TargetDown` fires.
+        - The VPS is a NetBird peer itself: a client container on the host network, tagged `edge`, with an ephemeral peer from a one-off key it creates through the local API at boot.
+        - node-exporter (`:9100`) and `netbird-server`'s metrics (`:9090`, covering management, signal and relay) are on the host. NetBird can't bind its metrics to one address and doesn't authenticate them, but the Cloud Firewall is outside the Droplet and drops everything except 443 and 3478, so they're only reachable over WireGuard.
+        - Prometheus gets an `nblink` sidecar (NetBird's unprivileged forwarder, HTTP only, no capabilities), through prometheus-operator's `containers` on the `Prometheus` resource. It forwards `localhost` ports to the VPS's `:9100` and `:9090`. Its setup key is reusable, makes ephemeral peers in the `monitoring` group, and comes from the edge app via 1Password.
+        - A NetBird policy lets `monitoring` reach `edge` on 9090 and 9100 only.
+        - A `ScrapeConfig` scrapes the sidecar's ports, labelled as the VPS. If the VPS or its NetBird breaks, `TargetDown` fires.
         - Logs could come later the same way, to Loki.
     - The homelab's Prometheus also probes NetBird's public endpoints from outside (blackbox exporter, already in the TODO) and alerts to Discord.
     - DigitalOcean's uptime checks (Alchemy supports them) cover the homelab itself being down.
-- **Backups:** volume snapshots, weekly, from Alchemy. Also NetBird's database to the NAS's S3 once it exists (on the NAS list).
+- **Backups:** weekly volume snapshots, pruned, from the scheduled GitHub Actions run through DigitalOcean's API (Alchemy's snapshot resource only takes one when it's created). Also NetBird's database to the NAS's S3 once it exists (on the NAS list).
 
 ### Later: game servers
 
@@ -203,7 +214,7 @@ RootConstruct ("default")
 │  │  ├─ unifiApiKey: SharedSecret ("unifi-api-key")
 │  │  └─ unifi: HelmRelease ("unifi")              // webhook sidecar; lan Gateways → their address
 │  └─ cloudflareTunnel: CloudflareTunnelChart ("cloudflare-tunnel")   [ns cloudflare-tunnel, real cluster only]
-│     ├─ credentials: SharedSecret ("tunnel")      // from the edge app, via 1Password
+│     ├─ token: SharedSecret ("tunnel")            // from the edge app, via 1Password
 │     ├─ config: ConfigMap ("config")              // *.<domain> → public:8443
 │     └─ cloudflared: Deployment ("cloudflared")
 └─ (apps) HTTPGateway (changed)
@@ -220,13 +231,14 @@ For the VPN's routing peers (on the cluster for now):
 │  └─ multus: MultusChart ("multus")               // Multus and the macvlan plugin; Cilium cni.exclusive: false
 └─ core: CoreChartsConstruct ("core")
    ├─ metrics: MetricsChart                        // existing
-   │  ├─ prometheus: Prometheus                    // + a NetBird sidecar (overlay), real cluster only
-   │  └─ edge: ScrapeConfig ("edge")               // the VPS over NetBird: node-exporter, NetBird
+   │  ├─ prometheus: Prometheus                    // + an nblink sidecar, real cluster only
+   │  ├─ edgeSetupKey: SharedSecret ("edge-setup-key")   // nblink's setup key, from the edge app
+   │  └─ edge: ScrapeConfig ("edge")               // the VPS through nblink: node-exporter, NetBird
    └─ vpn: VPNChart ("vpn")                        [ns netbird, real cluster only]
       ├─ trusted: NetBirdRoutingPeer ("trusted")   // custom construct over:
       │  ├─ attachment: NetworkAttachmentDefinition ("attachment")   // macvlan on the VLAN 10 link, .2
       │  ├─ setupKey: SharedSecret ("setup-key")   //   from the edge app, via 1Password
-      │  └─ deployment: Deployment ("peer")        //   NetBird, route 192.168.0.0/16 via the attachment
+      │  └─ deployment: Deployment ("peer")        //   NetBird (netstack), 192.168.0.0/16 via the attachment
       ├─ untrusted: NetBirdRoutingPeer ("untrusted")   // VLAN 11
       └─ management: NetBirdRoutingPeer ("management") // VLAN 1
 ```
@@ -238,30 +250,28 @@ The edge app (Alchemy, not cdk8s):
 ```text
 Stack ("edge")
 ├─ ip: DigitalOcean.ReservedIp                     // survives the Droplet being replaced
-├─ droplet: DigitalOcean.Droplet                   // cloud-init: Docker, the volume, NetBird; replaceAfter 30 days
-├─ volume: block storage                           // NetBird's state
-├─ firewall: DigitalOcean.Firewall
-├─ tunnel: Cloudflare tunnel                       // credentials → 1Password
-├─ dns: Cloudflare records                         // *.<domain> → tunnel, netbird.<domain> → ip
-├─ snapshots: volume snapshot schedule
-├─ uptime: DigitalOcean uptime checks
-└─ netbird: NetBird settings                       // management API: IdP, groups, policies, routes, setup keys → 1Password
+├─ volume: DigitalOcean.Volume                     // NetBird's state; protected from removal
+├─ droplet: DigitalOcean.Droplet                   // cloud-init: Docker, NetBird, node-exporter; volumes: [volume]; replaceAfter 30 days
+├─ ipAssignment: DigitalOcean.ReservedIpAssignment // moves to a replacement in one step
+├─ firewall: DigitalOcean.Firewall                 // by tag: TCP 443, UDP 3478
+├─ uptime: DigitalOcean.UptimeCheck + UptimeAlert
+├─ tunnel: Cloudflare.Tunnel                       // configSrc: "local"
+├─ dns: Cloudflare.DNS.Record                      // *.<domain> → tunnel (proxied), netbird.<domain> → ip
+├─ netbird: NetBird settings (custom provider)     // IdP, group sync, Networks, policies, nameservers, setup keys
+└─ secrets: 1Password items (custom resource)      // tunnel token, setup keys → the homelab's vault
 ```
 
 ## Work
 
-1. **Verify:**
-    - my UniFi Network version (≥ 9, tested on 10.x);
-    - Alchemy's Cloudflare provider (tunnels, records);
-    - NetBird's headless setup through its API, and a local fallback account.
+1. **Verify (done):** UniFi Network 11.1.65; Alchemy 2.0.0-beta.88 covers Cloudflare and DigitalOcean (gaps: scheduled snapshots, writing to 1Password); NetBird 0.86.1 can be set up headlessly, with a local owner as the fallback. The findings are in the sections above.
 2. **home-network:** guests and IoT (Open) to `192.168.2.32` on TCP 80 and 443. That's your live network: you deploy it.
 3. **`HTTPGateway` `access`,** the `lan` and `public` Gateways, the LAN-only catch-all and the 8443 policy. Tested locally.
 4. **Cilium LB IPAM and L2 announcements** on the real cluster. Node IPAM stays locally.
 5. **external-dns with UniFi.** You create `unifi-api-key`.
-6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and DNS records. Then the `cloudflared` chart in the homelab. Pocket ID goes public.
-7. **`apps/edge`:** the DigitalOcean Droplet and NetBird.
-8. **Edge metrics:** the VPS as an `edge` peer with node-exporter, the Prometheus sidecar, the policy and the `ScrapeConfig`, and the "deploy the edge" alert.
-9. **The routing peers:** Talos VLAN links, Multus, `VPNChart`, and NetBird's routes, distribution groups and nameservers (from the edge app). The switch ports for the servers need the VLANs tagged (home-network or the UniFi UI, since port assignments are managed in the UI).
+6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and DNS records, and the 1Password writer. Then the `cloudflared` chart in the homelab. Pocket ID goes public.
+7. **`apps/edge`:** the DigitalOcean Droplet and NetBird, the NetBird provider, and the Pocket ID client (PKCE off).
+8. **Edge metrics:** the VPS as an `edge` peer with node-exporter, the `nblink` sidecar, the policy and the `ScrapeConfig`, and the "deploy the edge" alert.
+9. **The routing peers:** Talos VLAN links, Multus, `VPNChart`, and NetBird's Networks, policies and nameservers (from the edge app). Check how the client picks between overlapping selected resources. The switch ports for the servers need the VLANs tagged (home-network or the UniFi UI, since port assignments are managed in the UI).
 10. **Docs:** `docs/networking.md` and the edge app's README. Then delete this plan.
 
 - Steps 6–7 create real resources, and step 7 is billed: you run `alchemy deploy` (or I do, when you say so).
