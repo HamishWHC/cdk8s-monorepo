@@ -21,7 +21,7 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [x] Identity: Pocket ID, `OIDCClient` and `SSOGate` (docs/identity.md)
 - [ ] Dev/staging clusters (deciding)
 - [ ] Renovate: PRs for chart, image and Talos versions, and the edge VPS's images
-- [ ] Move the homelab (and the edge app) out of this monorepo into its own repo (plan to write)
+- [ ] Move the homelab (and the edge app) out of this monorepo into its own repo (plan to write; next after networking), with a scheduled GitHub Actions `alchemy deploy` for the edge
 
 ## Once the NAS is ready
 

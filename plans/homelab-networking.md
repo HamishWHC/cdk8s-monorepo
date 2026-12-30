@@ -25,7 +25,7 @@ Depends on: none
 - **Game servers come later**, on the same VPS (Pangolin or frp for raw TCP and UDP). How they're addressed depends on Gameplane, which will manage them.
 - **UniFi Teleport is the fallback** when the whole homelab is down.
 - **Not Cloudflare Containers:** they only take HTTP through Workers (no inbound TCP or UDP), lose their disk when idle, and sleep.
-- Moving the homelab out of this monorepo is a separate plan, for later (in the TODO).
+- Moving the homelab out of this monorepo is a separate plan, the next step after this one (in the TODO). The edge's scheduled deploys come with it.
 
 ## Proposal
 
@@ -148,15 +148,15 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
 
 - **Rebuilt, not patched in place:**
     - `replaceAfter: "30 days"` rebuilds the Droplet on DigitalOcean's current Ubuntu LTS image at the first `alchemy deploy` after it's 30 days old. Alchemy isn't a controller, so nothing happens without a deploy.
-    - A Prometheus alert fires when the Droplet has been up for more than 35 days (node-exporter's boot time), as a reminder to deploy.
-    - Automating the deploy (a CronJob in the homelab running `alchemy deploy`) would give the cluster the edge's credentials, so it waits.
+    - Once the homelab and edge apps are in their own repo (the next step after this plan), a scheduled GitHub Actions workflow runs `alchemy deploy`, so the rebuild happens without me. Until then, I deploy by hand.
+    - A Prometheus alert fires when the Droplet has been up for more than 35 days (node-exporter's boot time), in case the scheduled deploy stops working.
     - Between rebuilds, `unattended-upgrades` installs security updates daily and reboots at 4 am when a kernel or libc update needs it.
     - Major OS upgrades are an image change in code (e.g. the next LTS), which also replaces the Droplet.
 - **Containers pinned and updated by PR:**
     - NetBird's images are pinned by version and digest in `apps/edge`.
     - Renovate opens PRs for new versions, here and for the homelab's charts and images. The repo has no Renovate yet, so that's its own small step.
     - Merging and running `alchemy deploy` rolls them out, which replaces the Droplet.
-    - Deploys stay manual for now, from my machine. CI deploys would need prod credentials in GitHub, which I've kept out so far.
+    - Deploys are manual from my machine until the move to the new repo. After that, GitHub Actions deploys on a schedule, with the edge's credentials (the 1Password service-account token, the Cloudflare and DigitalOcean tokens) as repo secrets. That's the edge's only, never the homelab's.
 - **Attack surface:**
     - DigitalOcean's Cloud Firewall allows only TCP 443 and 80 (NetBird's management, signal and dashboard, and ACME) and NetBird's UDP ports (3478 for STUN, and the relay). Nothing else, including SSH.
     - `sshd` is disabled. Break-glass is DigitalOcean's web console with a root password from 1Password, or simply replacing the Droplet.
