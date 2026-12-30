@@ -11,31 +11,58 @@ import {
 	type GatewaySpecListeners,
 	type HttpRouteSpecParentRefs,
 } from "../imports/gateway.networking.k8s.io";
-import type { EnvoyGatewayClass } from "./envoy-gateway-class";
+import { PUBLIC_PORT, type EnvoyGatewayClass } from "./envoy-gateway-class";
+
+/**
+ * - `lan`: only from the LAN and the VPN (UniFi's DNS resolves the hostname to the gateway's LAN address). From
+ *   outside, the tunnel's catch-all answers with the "LAN or VPN only" page instead.
+ * - `public`: from the LAN and the VPN, and from outside through the Cloudflare tunnel.
+ */
+export type Access = "lan" | "public";
 
 export interface VirtualHostProps {
 	hostnames: string[];
+	/** @default "lan" */
+	access?: Access;
 	/** @default the Envoy Gateway chart's */
 	gatewayClass?: EnvoyGatewayClass;
 	/**
+	 * Redirects HTTP to HTTPS on the LAN Gateway. The public one has no HTTP: Cloudflare redirects.
 	 * @default true
 	 */
 	redirectHttpToHttps?: boolean;
+	/** The LAN Gateway's ports. */
 	ports?: {
 		http?: number;
 		https?: number;
 	};
 }
 
+function ref(gateway: Gateway) {
+	return { name: gateway.name, kind: gateway.kind, group: gateway.apiGroup };
+}
+
+/**
+ * The Gateways for an app's hostnames. Attach the app's routes to `refs.https`, which spans every Gateway the app's
+ * `access` asks for.
+ */
 export class VirtualHost extends Construct {
-	gateway: Gateway;
+	readonly access: Access;
 	gatewayClass: EnvoyGatewayClass;
+	/** HTTP and HTTPS per hostname, reached through UniFi's DNS. */
+	lan: Gateway;
+	/** HTTPS per hostname on the public port, which only the tunnel can reach. */
+	public?: Gateway;
 
 	refs: Record<"gateways" | "http" | "https", HttpRouteSpecParentRefs[]>;
 	httpRedirectorRoute?: HttpRoute;
 
 	constructor(scope: Construct, id: string, props: VirtualHostProps) {
 		super(scope, id);
+		this.access = props.access ?? "lan";
+
+		const root = getRootConstruct(this);
+		this.gatewayClass = props.gatewayClass ?? root.system.envoyGateway.gatewayClass;
 
 		const httpListeners: GatewaySpecListeners[] = props.hostnames.map((hostname) => ({
 			name: `http-${hostname}`,
@@ -43,39 +70,42 @@ export class VirtualHost extends Construct {
 			port: props.ports?.http ?? 80,
 			protocol: "HTTP",
 		}));
-		const httpsListeners: GatewaySpecListeners[] = props.hostnames.map((hostname) => {
-			const entry = getOrCreateCertificate(this, hostname);
-			return {
+		const httpsListeners = (port: number): GatewaySpecListeners[] =>
+			props.hostnames.map((hostname) => ({
 				name: `https-${hostname}`,
 				hostname,
-				port: props.ports?.https ?? 443,
+				port,
 				protocol: "HTTPS",
 				tls: {
 					mode: GatewaySpecListenersTlsMode.TERMINATE,
-					certificateRefs: [entry.secretRef],
+					certificateRefs: [getOrCreateCertificate(this, hostname).secretRef],
 				},
-			};
-		});
+			}));
 
-		const root = getRootConstruct(this);
-		this.gatewayClass = props.gatewayClass ?? root.system.envoyGateway.gatewayClass;
-
-		this.gateway = new Gateway(this, "default", {
+		const lanHttpsListeners = httpsListeners(props.ports?.https ?? 443);
+		this.lan = new Gateway(this, "lan", {
 			spec: {
 				gatewayClassName: this.gatewayClass.gatewayClass.name,
-				listeners: [...httpListeners, ...httpsListeners],
+				listeners: [...httpListeners, ...lanHttpsListeners],
 			},
 		});
 
-		const gatewayRefs = [{ name: this.gateway.name, kind: this.gateway.kind, group: this.gateway.apiGroup }];
+		const publicHttpsListeners = this.access === "public" ? httpsListeners(PUBLIC_PORT) : [];
+		if (this.access === "public") {
+			this.public = new Gateway(this, "public", {
+				spec: {
+					gatewayClassName: this.gatewayClass.gatewayClass.name,
+					listeners: publicHttpsListeners,
+				},
+			});
+		}
+
+		const listenerRefs = (gateway: Gateway | undefined, listeners: GatewaySpecListeners[]) =>
+			gateway ? listeners.map((listener) => ({ ...ref(gateway), sectionName: listener.name })) : [];
 		this.refs = {
-			gateways: gatewayRefs,
-			http: gatewayRefs.flatMap(({ name, kind, group }) =>
-				httpListeners.map((listener) => ({ name, kind, group, sectionName: listener.name })),
-			),
-			https: gatewayRefs.flatMap(({ name, kind, group }) =>
-				httpsListeners.map((listener) => ({ name, kind, group, sectionName: listener.name })),
-			),
+			gateways: [this.lan, ...(this.public ? [this.public] : [])].map(ref),
+			http: listenerRefs(this.lan, httpListeners),
+			https: [...listenerRefs(this.lan, lanHttpsListeners), ...listenerRefs(this.public, publicHttpsListeners)],
 		};
 
 		if (props.redirectHttpToHttps ?? true) {

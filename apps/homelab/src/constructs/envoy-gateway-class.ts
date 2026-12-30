@@ -17,6 +17,12 @@ export interface OTLPServiceRef {
 	namespace: string;
 	port: number;
 }
+/**
+ * The port of every public Gateway's listeners. Merged Gateways share one Service, so it's open on the LAN address
+ * too: a `CiliumNetworkPolicy` on the Envoy pods only lets the tunnel's pods reach it.
+ */
+export const PUBLIC_PORT = 8443;
+
 /** The gateway class every `VirtualHost` uses: one Envoy, merging all their Gateways, on a LoadBalancer Service. */
 export class EnvoyGatewayClass extends Construct {
 	deploymentRef: { name: string; namespace?: string };
