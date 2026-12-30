@@ -14,14 +14,16 @@ Metrics, logs, traces and alerts for the cluster and everything on it, viewed in
 - **The Grafana stack**: Grafana, Loki and Tempo. For metrics, Prometheus versus Mimir is still open (see Metrics).
 - **Traces now:** Tempo, with tracing turned on in everything we already run that can emit it.
 - **Alerts go to Discord.**
-- **Grafana is admins only for now**, with a `grafana` group so I can let friends in later.
+- **Grafana roles come from Pocket ID groups**: `grafana-viewers`, `grafana-editors` and `grafana-admins`, all empty for now, so only Pocket ID admins get in. I can give friends view or edit access by adding them to a group.
+- **Metrics: Prometheus for now**, with Mimir after the NAS (see Metrics).
+- **Control-plane traces too** (API server, kubelet, etcd), sampled.
 - **Retention:** 30 days of metrics, 14 days of logs and 7 days of traces, on Longhorn until the NAS exists. Everything that should move to the NAS is in the TODO, under "Once the NAS is ready".
 - **Grafana signs in with an `OIDCClient`.** That also covers the TODO for the first OIDC-native app.
 - **The existing `features.monitoring` toggle** (on in prod, off locally) turns all of this on and off. Today it only turns on Cilium's ServiceMonitors and dashboards, so prod synthesises ServiceMonitors with no CRD to receive them. This plan fixes that.
 
 ## Proposal
 
-**Metrics: Prometheus or Mimir (open).**
+**Metrics: Prometheus for now; Mimir after the NAS.**
 
 Both store the same data and speak PromQL, and Grafana treats them the same. Either way, prometheus-operator's CRDs are what the components' charts emit, so scraping is driven by ServiceMonitors.
 
@@ -34,12 +36,12 @@ Both store the same data and speak PromQL, and Grafana treats them the same. Eit
 | HA             | Two replicas, each scraping, with duplicates                        | Replicated ingestion with deduplication                                                                                                                                                                                                 |
 | Pieces to run  | 1                                                                   | 3+ (scraper, Mimir components, maybe Kafka), each with its own failure modes                                                                                                                                                            |
 
-I recommend **Prometheus now**:
+Prometheus now (decided), because:
 
 - Mimir's advantages are long retention and scale. The first needs the NAS's S3, and three nodes don't need the second.
 - When the NAS is ready, Mimir can come in additively: Prometheus `remoteWrite`s to it for long-term storage and keeps a short local window. That's on the NAS list.
 
-The rest of this section assumes Prometheus:
+With Prometheus:
 
 - The operator chart brings the `monitoring.coreos.com` CRDs: `ServiceMonitor`, `PodMonitor`, `PrometheusRule`, `Prometheus` and `Alertmanager`. Cilium, CNPG, Longhorn, Flux, Envoy Gateway and the rest already emit these, natively and without conversion.
 - One `Prometheus` CR (one replica) on a Longhorn volume, with 30 days of retention. It selects monitors from every namespace.
@@ -72,7 +74,7 @@ The rest of this section assumes Prometheus:
     - **Envoy Gateway's proxies:** the `EnvoyProxy` telemetry block that's already sketched in `envoy-gateway-class.ts`. Every request through a gateway becomes a span, and the trace context propagates to apps. The sampling rate starts at 100% (it's a homelab) and can be lowered later.
     - **Pocket ID:** the operator's `tracing` field on the instance, plus `OTEL_EXPORTER_OTLP_ENDPOINT` through `env`. Its `metrics` field also gets a ServiceMonitor.
     - **Grafana** traces its own requests and queries.
-    - **The Kubernetes API server, kubelet and etcd** support OpenTelemetry tracing. They need Talos patches: an API server `TracingConfiguration` file, `tracing` in the kubelet config, and etcd's distributed-tracing flags. They start with low sampling (the API server is chatty), and you apply them with `just talos-apply`.
+    - **The Kubernetes API server, kubelet and etcd** support OpenTelemetry tracing. They need Talos patches: an API server `TracingConfiguration` file, `tracing` in the kubelet config, and etcd's distributed-tracing flags. Sampling starts at 1%, because the API server is chatty, and can be raised while I'm looking at something. You apply them with `just talos-apply`. The OTLP endpoint has to be reachable from the host network: a NodePort or `hostPort` on Alloy's OTLP receiver, since these run outside pods' DNS.
     - **Hubble's** HTTP metrics already have exemplars turned on, so Cilium's flow metrics link to traces whenever requests carry a `traceparent` header.
     - Cilium, CNPG, Longhorn, Flux, cert-manager, ESO and Reloader don't emit traces.
     - The observability stack doesn't trace itself (Prometheus, Loki, Tempo, Alloy). It would mostly be noise.
@@ -89,9 +91,15 @@ The rest of this section assumes Prometheus:
 - The sidecar loads every ConfigMap labelled `grafana_dashboard` in any namespace. That's how the Cilium, CNPG and Longhorn charts ship their dashboards, and their `grafana_folder` annotations sort them into folders.
 - Our own dashboards use a small `GrafanaDashboard` construct that wraps that ConfigMap.
 - Datasources (Prometheus, Loki, Tempo, Alertmanager) are provisioned in the values.
-- Sign-in is generic OAuth through an `OIDCClient` with `allowedGroups: [grafana]`:
-    - `grafana` is a new `IdPGroup` ("Grafana") defined in `GrafanaChart`, empty for now. Adding a friend in Pocket ID's UI lets them in.
-    - Roles come from the `groups` claim: `admins` maps to Admin, everyone else to Viewer.
+- Sign-in is generic OAuth through an `OIDCClient` with `allowedGroups: [viewers, editors, admins]`:
+    - There are three `IdPGroup`s in `GrafanaChart`: `grafana-viewers` ("Grafana viewers"), `grafana-editors` ("Grafana editors") and `grafana-admins` ("Grafana admins"). They start empty, and membership is set in Pocket ID's UI.
+    - Roles come from the `groups` claim through `role_attribute_path`:
+        - Pocket ID `admins` and `grafana-admins` map to Admin.
+        - `grafana-editors` maps to Editor.
+        - `grafana-viewers` maps to Viewer.
+        - The highest role wins.
+    - `role_attribute_strict` is on, so a token with none of these groups is refused, even if Pocket ID let it through.
+    - Grafana's server-admin role (`allow_assign_grafana_admin`) goes only to Pocket ID `admins`.
     - Local login is off.
 - It has a route at `grafana.<domain>` through the internal gateway.
 
@@ -121,8 +129,9 @@ RootConstruct ("default")
    ├─ traces: TracesChart ("traces")               [ns monitoring]
    │  └─ tempo: HelmRelease ("tempo")              // metrics-generator → Prometheus
    └─ grafana: GrafanaChart ("grafana")            [ns monitoring]
-      ├─ users: IdPGroup ("users")                 // name "grafana"; friends get added in the UI
-      ├─ oidc: OIDCClient ("oidc")                 // allowedGroups [users]; admins always
+      ├─ roles: { viewers, editors, admins }       // IdPGroup ("viewers"|"editors"|"admins"),
+      │                                            // named grafana-<role>; members set in the UI
+      ├─ oidc: OIDCClient ("oidc")                 // allowedGroups: all three; Pocket ID admins always
       ├─ release: HelmRelease ("default")          // sidecar on, datasources, generic OAuth
       ├─ gateway: HTTPGateway / route: HttpRoute
 ```
@@ -157,8 +166,7 @@ Each step is tested on the local cluster, with `features.monitoring` turned on t
 
 ## Open questions
 
-1. **Prometheus now, or Mimir?** I recommend Prometheus now, with Mimir added for long-term storage once the NAS exists (see Metrics).
-2. **Tracing on the control plane** (API server, kubelet, etcd): include it, or stop at the apps and gateways? It's the noisiest source and needs Talos patches. I lean towards including it with 1% sampling.
+None left.
 
 ## Done when
 
@@ -166,5 +174,7 @@ Each step is tested on the local cluster, with `features.monitoring` turned on t
 - The cluster, node, Cilium, CNPG and Longhorn dashboards have data.
 - Pod logs are searchable in Grafana.
 - A request through the gateway to Pocket ID shows as one trace in Tempo, linked to its logs.
+- API server spans show up in Tempo.
+- A user in `grafana-editors` gets Editor in Grafana, and one in none of the groups is refused.
 - A test alert reaches the receiver.
 - Everything was tested locally, and the docs are written.
