@@ -14,6 +14,8 @@ export interface PrometheusProps {
 	retention?: string;
 	/** The TSDB volume's size. @default "50Gi" */
 	storage?: string;
+	/** Accept remote writes at `<url>/api/v1/write`, e.g. from Tempo's metrics generator. @default false */
+	remoteWriteReceiver?: boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ export interface PrometheusProps {
 export class Prometheus extends Construct {
 	/** For Grafana and anything else that queries it. The operator creates the `prometheus-operated` Service. */
 	readonly url: string;
+	readonly remoteWriteUrl: string;
 	serviceAccount: KubeServiceAccount;
 	clusterRole: KubeClusterRole;
 	clusterRoleBinding: KubeClusterRoleBinding;
@@ -34,6 +37,7 @@ export class Prometheus extends Construct {
 		const name = "prometheus";
 		const namespace = namespaceOf(this);
 		this.url = `http://prometheus-operated.${namespace}.svc:${PORT}`;
+		this.remoteWriteUrl = `${this.url}/api/v1/write`;
 
 		this.serviceAccount = new KubeServiceAccount(this, "service-account", { metadata: { name } });
 		// What it needs to discover targets, and to scrape the kubelet and `/metrics` on the API server.
@@ -62,6 +66,9 @@ export class Prometheus extends Construct {
 			metadata: { name },
 			spec: {
 				replicas: 1,
+				enableRemoteWriteReceiver: props.remoteWriteReceiver ?? false,
+				// Exemplars link metrics to the traces they came from (e.g. Hubble's HTTP metrics, Tempo's span metrics).
+				enableFeatures: ["exemplar-storage"],
 				serviceAccountName: this.serviceAccount.name,
 				retention: props.retention ?? "30d",
 				storage: {

@@ -54,7 +54,8 @@ export class MetricsChart extends Chart {
 			throw new Error("MetricsChart needs prometheus-operator, which only exists with `features.monitoring`.");
 		}
 
-		this.prometheus = new Prometheus(this, "prometheus");
+		// Tempo writes the metrics it derives from traces (service graphs, span metrics).
+		this.prometheus = new Prometheus(this, "prometheus", { remoteWriteReceiver: true });
 
 		// Both add ServiceMonitors, so they wait for the CRDs.
 		this.kubeStateMetrics = new HelmRelease(this, "kube-state-metrics", {
