@@ -16,10 +16,14 @@ Depends on: none
 
 - **Public access goes through a tunnel**, with no ports opened at home. Cloudflare was the first idea, but game servers will need raw TCP and UDP later (see "Public edge").
 - **LAN devices resolve every app hostname, LAN-only or public, to private IPs**, from records in UniFi's DNS that external-dns manages.
-- **Public DNS points at the tunnel's entrypoint.**
+- **Public DNS points at the public edge.**
 - **LAN-only apps show a "LAN or VPN only" page** to anyone who reaches them from outside.
 - **VPN: self-hosted is preferred, but it must survive the homelab being down.** UniFi Teleport is the fallback either way.
 - **The old internal ClusterIP gateway is gone** (commit 7d79705). This plan replaces it.
+- **Public edge: Pangolin on a small VPS**, rather than Cloudflare Tunnel, because game servers need public TCP and UDP.
+- **The VPS is deployed with [Alchemy](https://alchemy.run), with no clickops or manual steps**, from a separate app in the monorepo (not cdk8s).
+- **VPN: Headscale on the same VPS.**
+- Moving the homelab out of this monorepo is a separate plan, for later.
 
 ## Proposal
 
@@ -47,70 +51,81 @@ So there's still one Envoy fleet (the one gateway class, `mergeGateways`), with 
 - **Local cluster:** keeps node IPAM, since Docker needs it.
 - The address goes in the config: `network.gatewayIP`.
 
-### DNS: two external-dns instances
+### DNS: UniFi from external-dns, Cloudflare from the edge app
 
-external-dns 0.24 (chart 1.24), in its own chart, real cluster only (`dns.enable`).
-
-- **UniFi**, with the [UniFi webhook](https://github.com/home-operations/external-dns-unifi-webhook) 0.11 as a sidecar:
-    - It reads routes on `lan` Gateways (`--gateway-label-filter`) and writes an A record per hostname, pointing at the gateway's LAN IP (from the Gateway's status).
+- **LAN:** external-dns 0.24 (chart 1.24) in its own chart, on the real cluster only (`dns.enable`), with the [UniFi webhook](https://github.com/home-operations/external-dns-unifi-webhook) 0.11 as a sidecar.
+    - It reads routes on `lan` Gateways (`--gateway-label-filter`), which means every app, and writes an A record per hostname, pointing at the gateway's LAN IP (from the Gateway's status).
     - UniFi can't do wildcards, so every hostname gets its own record, which external-dns does anyway.
     - It authenticates with a UniFi API key, from the 1Password item `unifi-api-key`. It needs UniFi Network ≥ 9 and is tested on 10.x: check my console's version.
-- **Cloudflare**, reusing the existing `cloudflare-token`:
-    - It reads routes on `public` Gateways and writes records to the tunnel's entrypoint (`--default-targets` with `--force-default-targets`).
-    - A wildcard record for the LAN-only page is created once by hand or by the chart, since external-dns works per hostname.
-- Each instance has its own `--txt-owner-id`.
+- **Public:** a static wildcard `*.<domain>` to the VPS, managed by the edge app (below). No external-dns instance is needed there.
 - **Pods** resolve app hostnames through the node's resolver, which is UniFi, so they get the LAN IP, and Cilium handles it in-cluster. Nothing else is needed (the k3s-only `coredns-custom` trick doesn't apply).
+- **Local clusters** keep their `*.k3d.hamishwhc.com` → 127.0.0.1 names, with external-dns off.
 
-### Public edge (to decide)
+### Public edge: Pangolin on a VPS
 
-Cloudflare Tunnel can't serve game servers. Raw TCP to arbitrary clients needs `cloudflared` on the client, and UDP isn't offered at all. Cloudflare Spectrum covers only Minecraft, on a paid add-on to the Pro plan, and generic UDP like Factorio's is Enterprise-only. Streaming video (Jellyfin) through the free tunnel is also against Cloudflare's terms.
+Cloudflare Tunnel was ruled out:
 
-|                            | Cloudflare Tunnel                          | Pangolin on a small VPS                                               |
-| -------------------------- | ------------------------------------------ | --------------------------------------------------------------------- |
-| HTTP                       | Yes, with CDN and WAF                      | Yes, with optional Pocket ID SSO in front                             |
-| Public TCP and UDP (games) | No (Spectrum: Minecraft only, paid)        | Yes (raw resources)                                                   |
-| Hides the home IP          | Yes                                        | Yes (the VPS's IP is public instead)                                  |
-| Cost                       | Free                                       | A VPS, about €5 a month (≥ 2 GB RAM)                                  |
-| Running it                 | `cloudflared` in the cluster, nothing else | Patching a public VPS. Pangolin moves fast (v1.29, frequent releases) |
-| Also gives                 | —                                          | A client VPN, if wanted (see below)                                   |
-| Fails when                 | Cloudflare is down                         | The VPS is down                                                       |
+- It can't serve game servers. Raw TCP to arbitrary clients needs `cloudflared` on the client, and UDP isn't offered at all.
+- Cloudflare Spectrum covers only Minecraft, as a paid add-on to the Pro plan. Generic UDP, like Factorio's, is Enterprise-only.
+- Streaming video (Jellyfin) through the free tunnel is against Cloudflare's terms.
 
-- **Option A, Pangolin on a VPS now (my recommendation).** One system covers HTTP now and games later, and the VPS can also host the VPN's control plane, off the homelab.
-    - Its connector (Newt) runs as the Talos `newt` system extension on each node, rather than as a pod, so it survives Kubernetes problems. Pangolin fails over between the three.
-    - Public DNS can be proxied through Cloudflare for HTTP, which hides the VPS and absorbs attacks, and DNS-only for game ports.
-- **Option B, Cloudflare Tunnel now, and a VPS (Pangolin or frp) when game servers arrive.** It's free and has nothing to patch today, but means two systems later.
-    - `cloudflared` would run in the cluster with a locally managed config: a wildcard to `public`:8443.
+Pangolin does HTTP now and raw TCP and UDP for games later, can put Pocket ID SSO in front of HTTP apps, and keeps the edge off the homelab.
 
-Either way, Jellyfin stays off the public path and is used over the VPN.
+- **Newt** (Pangolin's connector) runs **in the cluster**, as a Deployment in its own chart.
+    - Public apps only exist when Kubernetes works, so a connector that survives Kubernetes buys nothing. The VPN is separate (below).
+    - Its resources are **blueprints from Kubernetes Service annotations** (`pangolin.net/blueprint`), so cdk8s declares which hostnames are public, next to each app's `HTTPGateway`.
+- **Public DNS** is a wildcard `*.<domain>` to the VPS, managed by the edge app. LAN-only names resolve publicly too, which the "LAN or VPN only" page needs. On the LAN, UniFi's per-name records win.
+    - So Cloudflare needs no external-dns instance.
+    - Game hostnames get their own DNS-only records later.
+- **Pangolin terminates TLS on the VPS** with its own wildcard certificate (Traefik, DNS-01 with the Cloudflare token), then forwards over the WireGuard tunnel to the `public` gateway on 8443.
+- **Jellyfin stays off the public path** and is used over the VPN.
 
-To verify before building Option A:
+### VPN: Headscale on the VPS
 
-- that Pangolin can forward a wildcard (for the LAN-only page);
-- how its resources are declared without a Newt pod (blueprint YAML, which the cdk8s app could generate from the `public` Gateways);
-- whether it can pass client IPs to game servers (PROXY protocol).
+- **Clients:** Tailscale's official apps, each pointed at the Headscale server.
+- **Subnet router:** the Talos `tailscale` extension on every node, with `--login-server`, advertising the Homelab network. It's not a pod, so it survives Kubernetes breaking.
+- **If all three nodes are down,** Teleport reaches UniFi, which is what I'd need then anyway.
+- **Install:** from its `.deb` as a systemd service, not in Docker and not behind Pangolin's Traefik. Its maintainers don't support containers or reverse proxies. It does its own TLS (built-in ACME), on 443 of a second IPv4 address (a Hetzner floating IP).
+- **Support** (v0.29.9, December 2026): it's actively maintained, and aimed at personal use, which this is.
+    - Subnet routers, exit nodes, ACLs, MagicDNS, an embedded DERP relay and OIDC (Pocket ID) all work.
+    - OIDC groups can't be used in ACLs, so ACLs name users.
+    - There's no Funnel or Serve, and Tailscale's Kubernetes operator doesn't support Headscale. Neither is needed here.
 
-### VPN (to decide)
+### The edge app: `apps/edge`, deployed with Alchemy
 
-Whatever runs it, the control plane lives off the homelab (SaaS or the VPS), and the subnet router runs as a Talos extension on every node: not a pod, so it survives Kubernetes breaking. If all three nodes are down, Teleport reaches UniFi, which is what I'd need then anyway, since the apps would be down too.
+A new TypeScript app in the monorepo, using Alchemy with `@alchemy.run/hetzner` (Alchemy is Effect-based, and runs on Node ≥ 24.11). Everything is in code, and `alchemy deploy` builds it from nothing.
 
-|                  | Headscale on the VPS                | Pangolin's clients               | Tailscale (SaaS)           | NetBird (self-hosted) |
-| ---------------- | ----------------------------------- | -------------------------------- | -------------------------- | --------------------- |
-| Self-hosted      | Yes                                 | Yes (same VPS)                   | No                         | Yes                   |
-| Clients          | Tailscale's official apps (mature)  | Pangolin's own (young, changing) | Tailscale's (mature)       | NetBird's (good)      |
-| Extra system     | Yes, next to Pangolin               | No                               | No                         | Yes                   |
-| Talos extension  | `tailscale` (with `--login-server`) | `newt`                           | `tailscale`                | `netbird`             |
-| Free-plan limits | —                                   | —                                | 6 users, 50 tagged devices | —                     |
+- **Hetzner resources:**
+    - `Server`: a small shared-vCPU type with ≥ 2 GB RAM, about €5 a month.
+    - A `PrimaryIp` for Pangolin and a `FloatingIp` for Headscale. Both outlive the server, so replacing it keeps the addresses.
+    - A `Firewall`: TCP 80 and 443, Pangolin's WireGuard UDP ports, DERP's UDP 3478, and later game ports.
+    - A `Volume` for state (Pangolin's database and certificates, Headscale's database), so a replaced server keeps it.
+    - An `SshKey`.
+- **Cloudflare DNS:** the wildcard, `pangolin.<domain>` and `headscale.<domain>`, through Alchemy's Cloudflare provider.
+- **Software:**
+    - Alchemy has no Docker support of its own. The server's cloud-init installs Docker and Headscale's package.
+    - Each deploy copies the compose file and config files, rendered in TypeScript, over Alchemy's SSH (`Hetzner.Ssh` `scp`), and runs `docker compose up -d` and `systemctl reload headscale`. It's an imperative step, but idempotent.
+    - Changing cloud-init replaces the server. That's why state lives on the volume.
+- **No first-run clickops:**
+    - **Pangolin:** set `PANGOLIN_SETUP_TOKEN` to a generated secret, then call its `set-server-admin` API with that token. Then it needs an organisation, the Integration API turned on (`config.yml`), and an API key for blueprints.
+    - **Headscale:** users, pre-auth keys (for the Talos extension) and the ACL policy, all through its CLI over SSH, or its config files.
+- **Secrets:**
+    - The Hetzner and Cloudflare tokens and Pangolin's admin password come from 1Password through secretspec, like the homelab.
+    - Keys the cluster needs, like Newt's site credentials and Headscale's pre-auth key, are pushed to 1Password, and ESO reads them in the cluster.
+    - The Talos extension's key goes into the machine config at render time.
+- **Alchemy state** holds the servers' SSH deploy keys, so it goes in Alchemy's remote state store on Cloudflare, not in the repo.
 
-- **My recommendation: Headscale on the same VPS.** It's self-hosted and off the homelab, with the most mature clients.
-- Pangolin's clients would mean one system instead of two, but they're young. They're worth trying first if fewer moving parts matters more.
-
-### The VPS (if Option A)
-
-It's outside the cluster, so it isn't cdk8s. It could be NixOS, configured from my NixOS config like the planned T3 Code VM, so it's still code, not clicked together. Where its config lives is an open question.
+Since the VPS is Docker plus files rendered by Alchemy, my NixOS config isn't needed.
 
 ### Later: game servers
 
-Game servers would be TCPRoutes and UDPRoutes on a gateway, plus raw resources on the edge. That needs Gateway API ≥ v1.6, since external-dns 0.24 reads TCPRoute v1. The repo has v1.4.0, so Envoy Gateway gets upgraded too (v1.6.0 now, v1.10.1 is current). Not part of this plan, but the shape above takes them without changes.
+- **Routing:** game servers would be TCPRoutes and UDPRoutes on a gateway, plus raw resources on Pangolin.
+    - That needs Gateway API ≥ v1.6, since external-dns 0.24 reads TCPRoute v1. The repo has v1.4.0, so Envoy Gateway gets upgraded too (v1.6.0 now, v1.10.1 is current).
+    - Not part of this plan, but the shape above takes them without changes.
+- **Several Minecraft servers on 25565 don't need several IPs:**
+    - **mc-router** ([itzg/mc-router](https://github.com/itzg/mc-router)) listens on one port and picks the server by the hostname the player typed. It runs in the cluster, behind one raw TCP resource on 25565.
+    - **SRV records** (`_minecraft._tcp.<name>`) can also point names at different ports with no port typed. Java Edition only.
+    - **More floating IPs** on the one VPS also work (Alchemy has `FloatingIp`), at a small monthly cost each. They need Pangolin to bind raw resources per IP, which is unverified.
 
 ### Construct tree
 
@@ -126,11 +141,12 @@ RootConstruct ("default")
 │  │     ├─ gateway: Gateway ("gateway")           //   *.<domain> on 8443, wildcard certificate
 │  │     ├─ page: HTTPRouteFilter ("page")         //   directResponse, the "LAN or VPN only" page
 │  │     └─ route: HttpRoute ("route")             //   no hostnames, ExtensionRef → page
-│  └─ externalDNS: ExternalDNSChart ("external-dns")   [ns external-dns, real cluster only]
-│     ├─ unifiApiKey: SharedSecret ("unifi-api-key")   // 1Password item unifi-api-key
-│     ├─ unifi: HelmRelease ("unifi")              // webhook sidecar; lan Gateways → LAN IP
-│     ├─ cloudflareToken: SharedSecretCopy ("cloudflare-token")
-│     └─ cloudflare: HelmRelease ("cloudflare")    // public Gateways → tunnel entrypoint
+│  ├─ externalDNS: ExternalDNSChart ("external-dns")   [ns external-dns, real cluster only]
+│  │  ├─ unifiApiKey: SharedSecret ("unifi-api-key")   // 1Password item unifi-api-key
+│  │  └─ unifi: HelmRelease ("unifi")              // webhook sidecar; lan Gateways → LAN IP
+│  └─ pangolin: PangolinChart ("pangolin")         [ns pangolin, real cluster only]
+│     ├─ credentials: SharedSecret ("newt")        // site ID and secret, from the edge app
+│     └─ newt: Deployment ("newt")                 // reads blueprint annotations
 └─ (apps) HTTPGateway (changed)
    ├─ props: hostnames, access: "lan" | "public" (default "lan")
    ├─ lan: Gateway ("lan")                         // 80 and 443, as today's Gateway
@@ -138,28 +154,54 @@ RootConstruct ("default")
    └─ refs.http / refs.https                       // span both, so routes attach to both
 ```
 
-- **Public edge, Option B:** a `CloudflareTunnelChart` with `cloudflared` and its config.
-- **Public edge, Option A:** nothing in Kubernetes. Newt and the VPN's subnet router are Talos extensions (`ExtensionServiceConfig` in `talos/patches/metal.yaml`), and their keys come from 1Password at render time, like the rest of the machine-config secrets.
+- **Newt:** a `PangolinChart` ("pangolin", in `pangolin`) holds the Deployment and its credentials from 1Password, pushed there by the edge app. Each public `HTTPGateway` adds a blueprint annotation to a Service, pointing Pangolin at `public`:8443 for its hostnames. The LAN-only catch-all gets a wildcard resource, if Pangolin can do one.
+- **The VPN's subnet router** is the Talos `tailscale` extension (`ExtensionServiceConfig` in `talos/patches/metal.yaml`). Its pre-auth key comes from 1Password at render time, like the other machine-config secrets.
+
+The edge app (Alchemy, not cdk8s), for comparison:
+
+```text
+Stack ("edge")
+├─ sshKey: Hetzner.SshKey
+├─ pangolinIp: Hetzner.PrimaryIp                   // stable public IPv4, Pangolin's
+├─ headscaleIp: Hetzner.FloatingIp (+ FloatingIpAssignment)   // Headscale's 443
+├─ server: Hetzner.Server                          // cloud-init: Docker, Headscale's package, the volume
+├─ volume: Hetzner.Volume                          // Pangolin and Headscale state
+├─ firewall: Hetzner.Firewall
+├─ dns: Cloudflare records                         // *.<domain>, pangolin.<domain>, headscale.<domain>
+├─ pangolin: Pangolin                              // compose + config over SSH; headless bootstrap; site credentials → 1Password
+└─ headscale: Headscale                            // config + ACLs over SSH; pre-auth keys → 1Password
+```
 
 Which apps are public: Pocket ID (so sign-in works from outside) and nothing else for now. Grafana, Longhorn, Hubble and the debug app stay LAN-only.
 
 ## Work
 
-1. Verify the open points: my UniFi Network version, and Pangolin's wildcard, blueprint and PROXY-protocol behaviour (if Option A).
-2. Cilium LB IPAM and L2 announcements on the real cluster, with the gateway's fixed LAN IP. Node IPAM stays locally.
-3. `HTTPGateway` `access`, the `lan` and `public` Gateways, and the LAN-only catch-all. Tested locally.
-4. external-dns: UniFi and Cloudflare. You create `unifi-api-key`.
-5. The public edge (A: the VPS, Pangolin and the Newt extension; B: `cloudflared`). Pocket ID goes public.
-6. The VPN: control plane, and a subnet-router extension on every node advertising the Homelab network.
-7. Docs: `docs/networking.md`, then delete this plan.
+1. **Verify:**
+    - my UniFi Network version (≥ 9, tested on 10.x);
+    - whether Pangolin can do a wildcard resource, and its blueprint annotations from an in-cluster Newt;
+    - its organisation and API-key setup through the API (for no clickops);
+    - PROXY protocol for game servers.
+2. **`apps/edge`:** Alchemy, Hetzner (server, IPs, firewall, volume) and Cloudflare DNS.
+3. **Pangolin on the VPS**, bootstrapped headlessly, with its site credentials pushed to 1Password.
+4. **Headscale on the VPS:** ACL policy, users and the subnet router's pre-auth key.
+5. **Cilium LB IPAM and L2 announcements** on the real cluster, with the gateway's fixed LAN IP. Node IPAM stays locally.
+6. **`HTTPGateway` `access`,** the `lan` and `public` Gateways, and the LAN-only catch-all. Tested locally.
+7. **external-dns with UniFi.** You create `unifi-api-key`.
+8. **Newt in the cluster and blueprints from `HTTPGateway`.** Pocket ID goes public.
+9. **The Talos `tailscale` extension** on every node, advertising the Homelab network.
+10. **Docs:** `docs/networking.md` and the edge app's README. Then delete this plan.
 
-Steps 2, 4 and the Talos extensions in 5–6 only show on the real cluster: you apply those (`just talos-apply`, `just deploy`) when the servers are up.
+- Steps 2–4 create real, billed resources: you run `alchemy deploy` (I can run it when you say so).
+- Steps 5, 7 and 9 only show on the real cluster: you apply them (`just talos-apply`, `just deploy`) when the servers are up.
 
 ## Alternatives considered
 
 - **One Gateway with vhosts only:** see above. It's safe only with an explicit tunnel allowlist, and then the LAN-only page can't exist.
 - **A separate Envoy fleet for public traffic:** stronger isolation, but a second set of Envoy pods for no real gain here.
 - **A Cloudflare Gateway API controller** (pl4nty/cloudflare-kubernetes-gateway): it would replace Envoy for public traffic (no filters, no shared config), and it leaves DNS records behind.
+- **Cloudflare Tunnel:** free and the least work, but no public TCP or UDP for games, and no video. It would have meant a second system when game servers arrive.
+- **A second external-dns instance for Cloudflare:** not needed, since the public wildcard covers every name.
+- **NixOS on the VPS:** Hetzner has no NixOS image, so it would mean nixos-anywhere or similar, alongside Alchemy. Docker plus rendered files is simpler.
 - **frp or a plain VPS with WireGuard and nftables:** everything Pangolin does at the network level, with no UI, SSO or VPN. frp is the fallback if Pangolin disappoints.
 - **playit.gg:** game-focused SaaS, with custom ports behind its premium plan. Fine for one game server, not a general edge.
 - **Tailscale Funnel:** ports 443, 8443 and 10000 only, no UDP, `ts.net` names only.
@@ -167,10 +209,9 @@ Steps 2, 4 and the Talos extensions in 5–6 only show on the real cluster: you 
 
 ## Open questions
 
-- Public edge: Option A (Pangolin VPS now) or B (Cloudflare Tunnel now, VPS later)?
-- VPN: Headscale, Pangolin's clients, or Tailscale SaaS?
-- If there's a VPS: which provider, and where its NixOS config lives (my NixOS config, or this repo)?
 - Which LAN IP for the gateway, and is the Homelab network still 192.168.2.0/24 on its own VLAN?
+- Hetzner as the VPS provider (Alchemy's only VPS provider I found)? Which location?
+- Should Cloudflare proxy public HTTP in front of the VPS, hiding its IP and absorbing attacks, or leave DNS-only, simpler and the same for games?
 
 ## Done when
 
