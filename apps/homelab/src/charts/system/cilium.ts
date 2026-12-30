@@ -2,7 +2,7 @@ import { Chart, type ChartProps } from "cdk8s";
 import { Construct } from "constructs";
 import type { EnvoyGatewayClass } from "../../constructs/envoy-gateway-class";
 import { HelmRelease } from "../../constructs/helm-release";
-import { HTTPGateway } from "../../constructs/http-gateway";
+import { VirtualHost } from "../../constructs/virtual-host";
 import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
 import { getConfig } from "../../schema/config";
 import { makeHostname } from "../../utils/hostnames";
@@ -17,7 +17,7 @@ export interface CiliumChartProps extends Omit<ChartProps, "namespace"> {
 
 export class CiliumChart extends Chart {
 	release: HelmRelease;
-	gateway?: HTTPGateway;
+	vhost?: VirtualHost;
 	route?: HttpRoute;
 
 	constructor(scope: Construct, id: string, { monitoringCRDs, ...props_ }: CiliumChartProps) {
@@ -138,16 +138,16 @@ export class CiliumChart extends Chart {
 		});
 	}
 
-	addGatewayAndRoute(gatewayClass?: EnvoyGatewayClass) {
+	addVirtualHostAndRoute(gatewayClass?: EnvoyGatewayClass) {
 		const config = getConfig(this);
 		if (config.features.monitoring.enable) {
-			this.gateway = new HTTPGateway(this, "hubble-ui-gateway", {
+			this.vhost = new VirtualHost(this, "hubble-ui-vhost", {
 				hostnames: [makeHostname(this, "hubble", "main")],
 				gatewayClass,
 			});
 			this.route = new HttpRoute(this, "hubble-ui-route", {
 				spec: {
-					parentRefs: this.gateway.refs.https,
+					parentRefs: this.vhost.refs.https,
 					rules: [
 						{
 							backendRefs: [

@@ -1,7 +1,7 @@
 import { Chart, Duration, type ChartProps } from "cdk8s";
 import { Deployment, Probe, Protocol, Service } from "cdk8s-plus-37";
 import type { Construct } from "constructs";
-import { HTTPGateway } from "../../constructs/http-gateway";
+import { VirtualHost } from "../../constructs/virtual-host";
 import { SSOGate } from "../../constructs/sso-gate";
 import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
 import { containerDefaults } from "../../utils/container-defaults";
@@ -12,7 +12,7 @@ import { addNamespace } from "../system/namespaces";
 
 export class DebugChart extends Chart {
 	deployment: Deployment;
-	gateway: HTTPGateway;
+	vhost: VirtualHost;
 	service: Service;
 	route: HttpRoute;
 	sso: SSOGate;
@@ -57,11 +57,11 @@ export class DebugChart extends Chart {
 		});
 
 		const hostname = makeHostname(this, "debug", "main");
-		this.gateway = new HTTPGateway(this, "gateway", { hostnames: [hostname] });
+		this.vhost = new VirtualHost(this, "vhost", { hostnames: [hostname] });
 
 		this.route = new HttpRoute(this, "route", {
 			spec: {
-				parentRefs: this.gateway.refs.https,
+				parentRefs: this.vhost.refs.https,
 				rules: [{ backendRefs: [{ name: this.service.name, port: 80 }] }],
 			},
 		});

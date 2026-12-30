@@ -17,7 +17,7 @@ export interface OTLPServiceRef {
 	namespace: string;
 	port: number;
 }
-/** The gateway class every `HTTPGateway` uses: one Envoy, merging all their Gateways, on a LoadBalancer Service. */
+/** The gateway class every `VirtualHost` uses: one Envoy, merging all their Gateways, on a LoadBalancer Service. */
 export class EnvoyGatewayClass extends Construct {
 	deploymentRef: { name: string; namespace?: string };
 	serviceRef: { name: string; namespace?: string };

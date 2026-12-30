@@ -13,7 +13,7 @@ import {
 } from "../imports/gateway.networking.k8s.io";
 import type { EnvoyGatewayClass } from "./envoy-gateway-class";
 
-export interface HTTPGatewayProps {
+export interface VirtualHostProps {
 	hostnames: string[];
 	/** @default the Envoy Gateway chart's */
 	gatewayClass?: EnvoyGatewayClass;
@@ -27,14 +27,14 @@ export interface HTTPGatewayProps {
 	};
 }
 
-export class HTTPGateway extends Construct {
+export class VirtualHost extends Construct {
 	gateway: Gateway;
 	gatewayClass: EnvoyGatewayClass;
 
 	refs: Record<"gateways" | "http" | "https", HttpRouteSpecParentRefs[]>;
 	httpRedirectorRoute?: HttpRoute;
 
-	constructor(scope: Construct, id: string, props: HTTPGatewayProps) {
+	constructor(scope: Construct, id: string, props: VirtualHostProps) {
 		super(scope, id);
 
 		const httpListeners: GatewaySpecListeners[] = props.hostnames.map((hostname) => ({

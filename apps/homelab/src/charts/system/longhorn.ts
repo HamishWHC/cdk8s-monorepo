@@ -2,7 +2,7 @@ import { Chart } from "cdk8s";
 import type { Construct } from "constructs";
 import type { EnvoyGatewayClass } from "../../constructs/envoy-gateway-class";
 import { HelmRelease } from "../../constructs/helm-release";
-import { HTTPGateway } from "../../constructs/http-gateway";
+import { VirtualHost } from "../../constructs/virtual-host";
 import { HttpRoute } from "../../imports/gateway.networking.k8s.io";
 import { KubeStorageClass } from "../../imports/k8s";
 import { makeHostname } from "../../utils/hostnames";
@@ -27,7 +27,7 @@ export class LonghornChart extends Chart {
 	release: HelmRelease;
 	storageClass: KubeStorageClass;
 	readonly hostname: string;
-	gateway: HTTPGateway;
+	vhost: VirtualHost;
 	route: HttpRoute;
 
 	constructor(scope: Construct, id: string, props: LonghornChartProps) {
@@ -72,13 +72,13 @@ export class LonghornChart extends Chart {
 		});
 
 		this.hostname = makeHostname(this, "longhorn", "main");
-		this.gateway = new HTTPGateway(this, "gateway", {
+		this.vhost = new VirtualHost(this, "vhost", {
 			hostnames: [this.hostname],
 			gatewayClass: props.gatewayClass,
 		});
 		this.route = new HttpRoute(this, "route", {
 			spec: {
-				parentRefs: this.gateway.refs.https,
+				parentRefs: this.vhost.refs.https,
 				rules: [{ backendRefs: [{ name: "longhorn-frontend", port: 80 }] }],
 			},
 		});

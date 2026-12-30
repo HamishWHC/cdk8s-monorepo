@@ -2,7 +2,7 @@ import { Chart } from "cdk8s";
 import type { Construct } from "constructs";
 import { getSystemCharts } from "..";
 import { HelmRelease } from "../../constructs/helm-release";
-import { HTTPGateway } from "../../constructs/http-gateway";
+import { VirtualHost } from "../../constructs/virtual-host";
 import { IdPGroup } from "../../constructs/idp-group";
 import { OIDCClient } from "../../constructs/oidc-client";
 import { PostgresCluster } from "../../constructs/postgres-cluster";
@@ -81,7 +81,7 @@ export class GrafanaChart extends Chart {
 	oidc: OIDCClient;
 	database: PostgresCluster;
 	release: HelmRelease;
-	gateway: HTTPGateway;
+	vhost: VirtualHost;
 	route: HttpRoute;
 
 	constructor(scope: Construct, id: string, props: GrafanaChartProps) {
@@ -272,10 +272,10 @@ export class GrafanaChart extends Chart {
 			},
 		});
 
-		this.gateway = new HTTPGateway(this, "gateway", { hostnames: [hostname] });
+		this.vhost = new VirtualHost(this, "vhost", { hostnames: [hostname] });
 		this.route = new HttpRoute(this, "route", {
 			spec: {
-				parentRefs: this.gateway.refs.https,
+				parentRefs: this.vhost.refs.https,
 				rules: [{ backendRefs: [{ name: "grafana", port: PORT }] }],
 			},
 		});

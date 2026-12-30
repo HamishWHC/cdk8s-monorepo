@@ -1,7 +1,7 @@
 import { Chart, JsonPatch } from "cdk8s";
 import type { Construct } from "constructs";
 import { GeneratedSecret } from "../../constructs/generated-secret";
-import { HTTPGateway } from "../../constructs/http-gateway";
+import { VirtualHost } from "../../constructs/virtual-host";
 import { IdPGroup } from "../../constructs/idp-group";
 import { PostgresCluster } from "../../constructs/postgres-cluster";
 import { HttpRoute, ReferenceGrant } from "../../imports/gateway.networking.k8s.io";
@@ -33,7 +33,7 @@ export class PocketIDChart extends Chart {
 	database: PostgresCluster;
 	encryptionKey: GeneratedSecret<"key">;
 	instance: PocketIdInstance;
-	gateway: HTTPGateway;
+	vhost: VirtualHost;
 	route: HttpRoute;
 	/** Me, declared so nobody else can claim Pocket ID's first-run setup page. */
 	admin: PocketIdUser;
@@ -70,10 +70,10 @@ export class PocketIDChart extends Chart {
 
 		this.internalUrl = `http://${this.instance.name}.${props.namespace}.svc:${PORT}`;
 
-		this.gateway = new HTTPGateway(this, "gateway", { hostnames: [hostname] });
+		this.vhost = new VirtualHost(this, "vhost", { hostnames: [hostname] });
 		this.route = new HttpRoute(this, "route", {
 			spec: {
-				parentRefs: this.gateway.refs.https,
+				parentRefs: this.vhost.refs.https,
 				rules: [{ backendRefs: [{ name: this.instance.name, port: PORT }] }],
 			},
 		});

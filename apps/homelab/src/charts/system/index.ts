@@ -91,7 +91,7 @@ export class SystemChartsConstruct extends Construct {
 			namespace: "envoy-gateway-system",
 		});
 
-		this.cilium.addGatewayAndRoute(this.envoyGateway.gatewayClass);
+		this.cilium.addVirtualHostAndRoute(this.envoyGateway.gatewayClass);
 
 		// Longhorn can't run in Talos-in-Docker; local clusters get a hostpath `replicated` class (openebs.ts).
 		if (!isLocal(this)) {

@@ -250,11 +250,16 @@ RootConstruct ("default")
 │     ├─ token: SharedSecret ("tunnel")            // from the edge app, via 1Password
 │     ├─ config: ConfigMap ("config")              // *.<domain> → public:8443
 │     └─ cloudflared: Deployment ("cloudflared")
-└─ (apps) HTTPGateway (changed)
-   ├─ props: hostnames, access: "lan" | "public" (default "lan")
-   ├─ lan: Gateway ("lan")                         // 80 and 443, as today's Gateway
-   ├─ public?: Gateway ("public")                  // 8443, only with access: "public"
-   └─ refs.http / refs.https                       // span both, so routes attach to both
+```
+
+`VirtualHost` (was `HTTPGateway`), the custom construct each app creates in its chart (`vhost`), with its routes attached to `vhost.refs.https`:
+
+```text
+VirtualHost (props: hostnames, access?: "lan" | "public" = "lan", gatewayClass?, redirectHttpToHttps?, ports?)
+├─ lan: Gateway ("lan")                            // 80 and 443 per hostname
+├─ public?: Gateway ("public")                     // access "public" only: HTTPS per hostname on 8443
+├─ httpRedirectorRoute?: HttpRoute ("http-redirector-route")   // lan only
+└─ refs.gateways / http / https                    // https spans both, so routes attach to both
 ```
 
 For the VPN's routing peers (on the cluster for now):
@@ -306,7 +311,7 @@ Stack ("edge")
 
 1. **Verify (done):** UniFi Network 11.1.65; Alchemy 2.0.0-beta.88 covers Cloudflare and DigitalOcean (gaps: scheduled snapshots, writing to 1Password); NetBird 0.86.1 can be set up headlessly, with a local owner as the fallback. The findings are in the sections above.
 2. **home-network:** guests and IoT (Open) to `192.168.2.32` on TCP 80 and 443. That's your live network: you deploy it.
-3. **`HTTPGateway` `access`,** the `lan` and `public` Gateways, the LAN-only catch-all and the 8443 policy. Tested locally.
+3. **`VirtualHost` `access`,** the `lan` and `public` Gateways, the LAN-only catch-all and the 8443 policy. Tested locally.
 4. **Cilium LB IPAM and L2 announcements** on the real cluster. Node IPAM stays locally.
 5. **external-dns with UniFi.** You create `unifi-api-key`.
 6. **`apps/edge`:** Alchemy, the Cloudflare tunnel and the 1Password writer. Then, in the homelab, the `cloudflared` chart and the Cloudflare external-dns. Pocket ID goes public.
