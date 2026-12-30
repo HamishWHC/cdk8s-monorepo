@@ -126,10 +126,6 @@ await cdk8sOpinionatedCli({
 							...base.images,
 							destination: `${registry.name}:${registry.port}`,
 						},
-						features: {
-							...base.features,
-							monitoring: { enable: false },
-						},
 					} satisfies RawConfig);
 					if (!config.success) {
 						logger.fatal("Failed to parse local configuration:", {
