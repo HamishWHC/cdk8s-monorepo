@@ -93,7 +93,10 @@ export class LogsChart extends Chart {
 				resultsCache: { enabled: false },
 				lokiCanary: { enabled: false },
 				test: { enabled: false },
-				monitoring: { serviceMonitor: { enabled: true }, dashboards: { enabled: true } },
+				monitoring: {
+					serviceMonitor: { enabled: true },
+					dashboards: { enabled: true, annotations: { grafana_folder: "loki" } },
+				},
 			},
 		});
 
