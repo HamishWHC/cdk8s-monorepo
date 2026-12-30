@@ -41,6 +41,7 @@ export class CoreChartsConstruct extends Construct {
 				monitoringCRDs,
 				tempoOtlpEndpoint: this.traces.tempoOtlpEndpoint,
 			});
+			this.pocketId.enableTelemetry(this.logs.otlpHttpEndpoint);
 			this.grafana = new GrafanaChart(this, "grafana", {
 				...monitoring,
 				datasources: {

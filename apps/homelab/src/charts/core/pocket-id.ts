@@ -1,10 +1,11 @@
-import { Chart } from "cdk8s";
+import { Chart, JsonPatch } from "cdk8s";
 import type { Construct } from "constructs";
 import { GeneratedSecret } from "../../constructs/generated-secret";
 import { HTTPGateway } from "../../constructs/http-gateway";
 import { IdPGroup } from "../../constructs/idp-group";
 import { PostgresCluster } from "../../constructs/postgres-cluster";
 import { HttpRoute, ReferenceGrant } from "../../imports/gateway.networking.k8s.io";
+import { ServiceMonitor } from "../../imports/monitoring.coreos.com";
 import { PocketIdInstance, PocketIdUser } from "../../imports/pocketid.internal";
 import { getConfig } from "../../schema/config";
 import { makeHostname } from "../../utils/hostnames";
@@ -39,6 +40,8 @@ export class PocketIDChart extends Chart {
 	/** Allowed into every client. Pocket ID admins aren't a group, so admins are in this one too. */
 	admins: IdPGroup;
 	groups: BaseGroups;
+	/** Only once `enableTelemetry` is called. */
+	metrics?: ServiceMonitor;
 	/** Lets Envoy Gateway policies in other namespaces use Pocket ID's Service, one per namespace. */
 	private serviceGrants = new Map<string, ReferenceGrant>();
 
@@ -101,6 +104,25 @@ export class PocketIDChart extends Chart {
 			}),
 			friends: new IdPGroup(this, "friends", { name: "friends", displayName: "Friends" }),
 		};
+	}
+
+	/**
+	 * Traces requests to `otlpHttpEndpoint` (OTLP over HTTP, without the path), and serves Prometheus metrics, scraped
+	 * by a ServiceMonitor. The core charts call it once the observability charts exist.
+	 */
+	enableTelemetry(otlpHttpEndpoint: string) {
+		this.instance.addJsonPatch(
+			JsonPatch.add("/spec/tracing", { endpoint: `${otlpHttpEndpoint}/v1/traces` }),
+			JsonPatch.add("/spec/metrics", { enabled: true }),
+		);
+		// The operator adds a `metrics` port to the instance's Service.
+		this.metrics = new ServiceMonitor(this, "metrics", {
+			metadata: { name: this.instance.name },
+			spec: {
+				selector: { matchLabels: { "app.kubernetes.io/instance": this.instance.name } },
+				endpoints: [{ port: "metrics" }],
+			},
+		});
 	}
 
 	/**
