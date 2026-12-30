@@ -1,6 +1,7 @@
 import { type ChartProps } from "cdk8s";
 import { Construct } from "constructs";
 import { getConfig } from "../../schema/config";
+import { GrafanaChart } from "./grafana";
 import { MetricsChart } from "./metrics";
 import { PocketIDChart } from "./pocket-id";
 
@@ -12,6 +13,8 @@ export class CoreChartsConstruct extends Construct {
 	pocketId: PocketIDChart;
 	/** Only with `features.monitoring`. */
 	metrics?: MetricsChart;
+	/** Only with `features.monitoring`. */
+	grafana?: GrafanaChart;
 
 	constructor(scope: Construct, id: string, props: CoreChartsConstructProps) {
 		super(scope, id);
@@ -20,6 +23,12 @@ export class CoreChartsConstruct extends Construct {
 
 		if (getConfig(this).features.monitoring.enable) {
 			this.metrics = new MetricsChart(this, "metrics", { ...props.defaultChartProps, namespace: "monitoring" });
+			this.grafana = new GrafanaChart(this, "grafana", {
+				...props.defaultChartProps,
+				namespace: "monitoring",
+				prometheusUrl: this.metrics.prometheus.url,
+				pocketId: this.pocketId,
+			});
 		}
 	}
 }
