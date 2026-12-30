@@ -10,14 +10,15 @@ Ticked means implemented in the IaC; nothing is deployed until the servers are i
 - [x] Envoy Gateway
 - [x] OpenEBS LocalPV hostpath
 - [x] CloudNativePG
-- [ ] Longhorn (on each node's second SSD)
-- [ ] Secrets: External Secrets Operator + 1Password (`plans/homelab-secrets.md`)
-- [ ] Reloader
+- [x] Longhorn (on each node's second SSD)
+- [x] Secrets: External Secrets Operator + 1Password (`plans/homelab-secrets.md`)
+- [x] Reloader
 - [ ] Backups, once the NAS is ready: Longhorn's own backups to the NAS, scheduled etcd snapshots off the cluster. CNPG backups are built: set up the NAS's S3 server, create the `barman-cloud-s3` item and add `backups.s3` to the config (docs/postgres.md)
 - [ ] Synology CSI, so apps can use NAS volumes
 - [ ] external-dns: UniFi (internal names) and Cloudflare (public names)
 - [ ] In-cluster registry to push locally built images to, and a pull-through cache (deciding: Zot or similar)
 - [ ] GPU worker (the old gaming PC, GTX 1080): Talos worker, node-feature-discovery, NVIDIA device plugin. Pascal needs the proprietary 580 LTS driver: the `nonfree-kmod-nvidia-lts` and `nvidia-container-toolkit-lts` extensions, not the open modules
+- [x] Identity: Pocket ID, `OIDCClient` and `SSOGate` (docs/identity.md)
 - [ ] Sign in to the first OIDC-native app with an `OIDCClient` (docs/identity.md). `SSOGate` is tested; a direct client isn't yet.
 - [ ] Dev/staging clusters (deciding)
 
