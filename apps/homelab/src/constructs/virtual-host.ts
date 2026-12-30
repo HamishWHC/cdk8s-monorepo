@@ -11,6 +11,7 @@ import {
 	type GatewaySpecListeners,
 	type HttpRouteSpecParentRefs,
 } from "../imports/gateway.networking.k8s.io";
+import { LABEL_BASE } from "../utils/common-metadata";
 import { PUBLIC_PORT, type EnvoyGatewayClass } from "./envoy-gateway-class";
 
 /**
@@ -19,6 +20,12 @@ import { PUBLIC_PORT, type EnvoyGatewayClass } from "./envoy-gateway-class";
  * - `public`: from the LAN and the VPN, and from outside through the Cloudflare tunnel.
  */
 export type Access = "lan" | "public";
+
+/**
+ * Which clients a Gateway serves, on `VirtualHost`'s Gateways: `lan` or `public`. The LAN DNS publishes the `lan`
+ * Gateways' hostnames. Gateways without it (e.g. the LAN-only page's catch-all) get no records.
+ */
+export const GATEWAY_ACCESS_LABEL = `${LABEL_BASE}/gateway-access`;
 
 export interface VirtualHostProps {
 	hostnames: string[];
@@ -84,6 +91,7 @@ export class VirtualHost extends Construct {
 
 		const lanHttpsListeners = httpsListeners(props.ports?.https ?? 443);
 		this.lan = new Gateway(this, "lan", {
+			metadata: { labels: { [GATEWAY_ACCESS_LABEL]: "lan" } },
 			spec: {
 				gatewayClassName: this.gatewayClass.gatewayClass.name,
 				listeners: [...httpListeners, ...lanHttpsListeners],
@@ -93,6 +101,7 @@ export class VirtualHost extends Construct {
 		const publicHttpsListeners = this.access === "public" ? httpsListeners(PUBLIC_PORT) : [];
 		if (this.access === "public") {
 			this.public = new Gateway(this, "public", {
+				metadata: { labels: { [GATEWAY_ACCESS_LABEL]: "public" } },
 				spec: {
 					gatewayClassName: this.gatewayClass.gatewayClass.name,
 					listeners: publicHttpsListeners,
