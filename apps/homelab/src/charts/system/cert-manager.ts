@@ -7,11 +7,16 @@ import { addNamespace } from "./namespaces";
 const VERSION = "v1.17.2";
 const CRDS_URL = `https://github.com/cert-manager/cert-manager/releases/download/${VERSION}/cert-manager.crds.yaml`;
 
+export interface CertManagerChartProps extends NamespacedChartProps {
+	/** prometheus-operator's CRDs: with them (`features.monitoring`), the chart adds its monitors. */
+	monitoringCRDs?: HelmRelease;
+}
+
 export class CertManagerChart extends Chart {
 	CRDs: Include;
 	release: HelmRelease;
 
-	constructor(scope: Construct, id: string, props: NamespacedChartProps) {
+	constructor(scope: Construct, id: string, { monitoringCRDs, ...props }: CertManagerChartProps) {
 		super(scope, id, props);
 		addNamespace(this, { name: props.namespace });
 
@@ -23,7 +28,9 @@ export class CertManagerChart extends Chart {
 			repository: { url: "https://charts.jetstack.io" },
 			chart: "cert-manager",
 			version: VERSION,
+			dependsOn: monitoringCRDs ? [monitoringCRDs] : undefined,
 			values: {
+				prometheus: { servicemonitor: { enabled: monitoringCRDs !== undefined } },
 				extraArgs: [
 					`--cluster-resource-namespace=${props.namespace}`,
 					"--feature-gates=AdditionalCertificateOutputFormats=true",

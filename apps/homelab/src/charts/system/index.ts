@@ -74,6 +74,7 @@ export class SystemChartsConstruct extends Construct {
 		this.certManager = new CertManagerChart(this, "cert-manager", {
 			...props.defaultChartProps,
 			namespace: "cert-manager",
+			monitoringCRDs: this.prometheusOperator?.crds,
 		});
 		this.pki = new PKIChart(this, "pki", { ...props.defaultChartProps, namespace: "cert-manager" });
 		this.acme = new ACMEChart(this, "acme", {
@@ -100,6 +101,7 @@ export class SystemChartsConstruct extends Construct {
 			this.longhorn = new LonghornChart(this, "longhorn", {
 				...props.defaultChartProps,
 				gatewayClasses: this.envoyGateway.classes,
+				monitoringCRDs: this.prometheusOperator?.crds,
 			});
 		}
 
@@ -107,10 +109,17 @@ export class SystemChartsConstruct extends Construct {
 			...props.defaultChartProps,
 			namespace: "cnpg-system",
 			certManagerRelease: this.certManager.release,
+			monitoringCRDs: this.prometheusOperator?.crds,
 		});
 
-		this.externalSecrets = new ExternalSecretsChart(this, "external-secrets", { ...props.defaultChartProps });
-		this.reloader = new ReloaderChart(this, "reloader", { ...props.defaultChartProps });
+		this.externalSecrets = new ExternalSecretsChart(this, "external-secrets", {
+			...props.defaultChartProps,
+			monitoringCRDs: this.prometheusOperator?.crds,
+		});
+		this.reloader = new ReloaderChart(this, "reloader", {
+			...props.defaultChartProps,
+			monitoringCRDs: this.prometheusOperator?.crds,
+		});
 
 		this.pocketIdOperator = new PocketIDOperatorChart(this, "pocket-id-operator", {
 			...props.defaultChartProps,

@@ -16,6 +16,8 @@ const VERSION = "1.13.1";
 export interface LonghornChartProps extends Omit<NamespacedChartProps, "namespace"> {
 	/** The system charts are still being built, so the gateway classes come through props. */
 	gatewayClasses: DualAccess<EnvoyGatewayClass>;
+	/** prometheus-operator's CRDs: with them (`features.monitoring`), the chart adds its monitors. */
+	monitoringCRDs?: HelmRelease;
 }
 
 /**
@@ -38,10 +40,12 @@ export class LonghornChart extends Chart {
 			repository: { url: "https://charts.longhorn.io" },
 			chart: "longhorn",
 			version: VERSION,
+			dependsOn: props.monitoringCRDs ? [props.monitoringCRDs] : undefined,
 			// The chart's CRDs are templates with no switch, so Helm installs them, unlike other charts'.
 			values: {
 				// Our own `replicated` class instead (below).
 				persistence: { createStorageClass: false, defaultClass: false },
+				metrics: { serviceMonitor: { enabled: props.monitoringCRDs !== undefined } },
 				defaultSettings: {
 					defaultDataPath: "/var/mnt/longhorn",
 					// Only on nodes labelled for it (talos/patches/metal.yaml): those with the second SSD.
