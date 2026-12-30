@@ -133,17 +133,38 @@ The VPS should be in Sydney: Singapore (Hetzner's nearest) adds about 92 ms to e
 - **Resources:**
     - A Droplet, a reserved IP, and a firewall allowing TCP 80 and 443 and NetBird's UDP ports (3478 and the relay), and later game ports.
     - A block-storage volume for NetBird's database, so a replaced Droplet keeps it.
-    - An SSH key.
-- **Software:**
-    - cloud-init installs Docker. Each deploy copies the compose and config files, rendered in TypeScript, over SSH, and runs `docker compose up -d`. That step is imperative, but idempotent.
-    - Changing cloud-init replaces the Droplet, which is why state lives on the volume.
-- **No clickops:**
-    - NetBird is configured from its files and management API: the Pocket ID connection, group sync, policies, routes, and the routing peers' setup key (pushed to 1Password).
-    - The Cloudflare tunnel and DNS records come through Cloudflare's API.
+- **Software, with no SSH:** the Droplet is never logged in to or changed after boot.
+    - Its cloud-init (`userData`, rendered in TypeScript) installs Docker, mounts the volume, writes the compose and config files, and starts NetBird.
+    - Any change to it replaces the Droplet, which Alchemy does. The reserved IP moves across and the volume reattaches, so a change costs a minute or two of VPN control-plane downtime. Connected peers keep their tunnels meanwhile.
+    - NetBird's own settings (the Pocket ID connection, group sync, policies, routes, nameservers, setup keys) go through its management API over HTTPS, from Alchemy custom resources.
+- **No clickops:** the Cloudflare tunnel and DNS records come through Cloudflare's API, and setup keys and the tunnel's credentials are pushed to 1Password.
 - **Secrets:**
     - The DigitalOcean and Cloudflare tokens come from 1Password through secretspec, like the homelab.
-    - What the cluster needs (the tunnel's credentials) is pushed to 1Password for ESO. The routing peers' setup keys go to 1Password too, for the Pi.
-- **Alchemy state** holds the servers' SSH keys, so it goes in `Cloudflare.state()`, not in the repo. Alchemy has no DigitalOcean state store.
+    - The VPS's own secrets (NetBird's datastore encryption key, its relay secret, its Pocket ID client secret) shouldn't sit in `userData`, which DigitalOcean's API and metadata service show to anyone with the account or a foothold on the box. Instead, cloud-init has a 1Password service-account token that can only read an `edge` vault, and fetches the rest at boot.
+    - What the cluster needs (the tunnel's credentials, the routing peers' setup keys) is pushed to 1Password for ESO.
+- **Alchemy state** goes in `Cloudflare.state()`, not in the repo. Alchemy has no DigitalOcean state store.
+
+### Keeping the VPS patched and secure
+
+- **Rebuilt, not patched in place:**
+    - `replaceAfter: "30 days"` rebuilds the Droplet monthly on DigitalOcean's current Ubuntu LTS image.
+    - Between rebuilds, `unattended-upgrades` installs security updates daily and reboots at 4 am when a kernel or libc update needs it.
+    - Major OS upgrades are an image change in code (e.g. the next LTS), which also replaces the Droplet.
+- **Containers pinned and updated by PR:**
+    - NetBird's images are pinned by version and digest in `apps/edge`.
+    - Renovate opens PRs for new versions, here and for the homelab's charts and images. The repo has no Renovate yet, so that's its own small step.
+    - Merging and running `alchemy deploy` rolls them out, which replaces the Droplet.
+    - Deploys stay manual for now, from my machine. CI deploys would need prod credentials in GitHub, which I've kept out so far.
+- **Attack surface:**
+    - DigitalOcean's Cloud Firewall allows only TCP 443 and 80 (NetBird's management, signal and dashboard, and ACME) and NetBird's UDP ports (3478 for STUN, and the relay). Nothing else, including SSH.
+    - `sshd` is disabled. Break-glass is DigitalOcean's web console with a root password from 1Password, or simply replacing the Droplet.
+    - Docker publishes only those ports. Containers run as non-root where NetBird's images allow, with read-only root filesystems where possible.
+    - `netbird.<domain>` is DNS-only, not proxied: NetBird's gRPC and UDP don't go through Cloudflare's proxy.
+- **Knowing when something's wrong:**
+    - The homelab's Prometheus probes NetBird's endpoints from outside (blackbox exporter, already in the TODO) and alerts to Discord.
+    - DigitalOcean's uptime checks (Alchemy supports them) cover the homelab itself being down.
+    - The VPS ships logs and metrics to Loki and Prometheus over the VPN, with a small Alloy container (nice to have, later).
+- **Backups:** volume snapshots, weekly, from Alchemy. Also NetBird's database to the NAS's S3 once it exists (on the NAS list).
 
 ### Later: game servers
 
@@ -205,14 +226,15 @@ The edge app (Alchemy, not cdk8s):
 
 ```text
 Stack ("edge")
-├─ sshKey: DigitalOcean SSH key
 ├─ ip: DigitalOcean.ReservedIp                     // survives the Droplet being replaced
-├─ droplet: DigitalOcean.Droplet                   // cloud-init: Docker, the volume
+├─ droplet: DigitalOcean.Droplet                   // cloud-init: Docker, the volume, NetBird; replaceAfter 30 days
 ├─ volume: block storage                           // NetBird's state
 ├─ firewall: DigitalOcean.Firewall
 ├─ tunnel: Cloudflare tunnel                       // credentials → 1Password
 ├─ dns: Cloudflare records                         // *.<domain> → tunnel, netbird.<domain> → ip
-└─ netbird: NetBird                                // compose + config over SSH; setup key → 1Password
+├─ snapshots: volume snapshot schedule
+├─ uptime: DigitalOcean uptime checks
+└─ netbird: NetBird settings                       // management API: IdP, groups, policies, routes, setup keys → 1Password
 ```
 
 ## Work
