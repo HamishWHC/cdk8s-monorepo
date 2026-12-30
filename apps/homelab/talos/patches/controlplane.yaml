@@ -33,7 +33,21 @@ extraArgs:
   bind-address: 0.0.0.0
 ---
 # etcd's metrics, on plain HTTP: the client port needs etcd's client certificates. Only metrics and health are served.
+# And traces of 1% of its requests, to Alloy at NODE_OTLP_IP (src/charts/core/logs.ts).
 apiVersion: v1alpha1
 kind: EtcdMemberConfig
 extraArgs:
   listen-metrics-urls: http://0.0.0.0:2381
+  enable-distributed-tracing: "true"
+  distributed-tracing-address: 10.96.0.43:4317
+  distributed-tracing-service-name: etcd
+  distributed-tracing-sampling-rate: "10000"
+---
+# Traces of 1% of the kubelet's work (its API calls, and its calls to containerd), to Alloy as above. Every node is a
+# control plane node, so this covers them all; a worker would need it too.
+apiVersion: v1alpha1
+kind: KubeletConfig
+config:
+  tracing:
+    endpoint: 10.96.0.43:4317
+    samplingRatePerMillion: 10000
