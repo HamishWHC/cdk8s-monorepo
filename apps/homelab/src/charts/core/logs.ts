@@ -7,21 +7,30 @@ import { addNamespace } from "../system/namespaces";
 const LOKI_VERSION = "22.8.1";
 const ALLOY_VERSION = "1.17.0";
 const LOKI_PORT = 3100;
+const OTLP_GRPC_PORT = 4317;
+const OTLP_HTTP_PORT = 4318;
 
 export interface LogsChartProps extends NamespacedChartProps {
 	/** prometheus-operator's CRDs, for the charts' ServiceMonitors. */
 	monitoringCRDs: HelmRelease;
+	/** Where Alloy forwards the traces it receives (Tempo's OTLP gRPC endpoint). */
+	tempoOtlpEndpoint: string;
 	/** @default "336h" (14 days) */
 	retention?: string;
 }
 
 /**
  * Logs: Loki, as a single binary on a Longhorn volume, and Alloy on every node, which tails the pods' logs into it.
- * Only with `features.monitoring`. See docs/observability.md.
+ * Alloy is also everything's OTLP endpoint for traces (`otlpEndpoint`), which it labels with Kubernetes metadata and
+ * forwards to Tempo (the traces chart). Only with `features.monitoring`. See docs/observability.md.
  */
 export class LogsChart extends Chart {
 	/** For Grafana. */
 	readonly lokiUrl: string;
+	/** Where apps send traces: OTLP over gRPC. */
+	readonly otlpEndpoint: string;
+	/** Where apps send traces: OTLP over HTTP. */
+	readonly otlpHttpEndpoint: string;
 	loki: HelmRelease;
 	alloy: HelmRelease;
 
@@ -29,6 +38,8 @@ export class LogsChart extends Chart {
 		super(scope, id, props);
 		addNamespace(this, { name: props.namespace });
 		this.lokiUrl = `http://loki.${props.namespace}.svc:${LOKI_PORT}`;
+		this.otlpEndpoint = `http://alloy.${props.namespace}.svc:${OTLP_GRPC_PORT}`;
+		this.otlpHttpEndpoint = `http://alloy.${props.namespace}.svc:${OTLP_HTTP_PORT}`;
 
 		this.loki = new HelmRelease(this, "loki", {
 			repository: { url: "https://grafana-community.github.io/helm-charts" },
@@ -79,7 +90,11 @@ export class LogsChart extends Chart {
 			dependsOn: [props.monitoringCRDs],
 			values: {
 				alloy: {
-					configMap: { content: alloyConfig(`${this.lokiUrl}/loki/api/v1/push`) },
+					configMap: { content: alloyConfig(`${this.lokiUrl}/loki/api/v1/push`, props.tempoOtlpEndpoint) },
+					extraPorts: [
+						{ name: "otlp-grpc", port: OTLP_GRPC_PORT, targetPort: OTLP_GRPC_PORT, protocol: "TCP" },
+						{ name: "otlp-http", port: OTLP_HTTP_PORT, targetPort: OTLP_HTTP_PORT, protocol: "TCP" },
+					],
 					// The kubelet writes pods' logs to the node's /var/log/pods.
 					mounts: { varlog: true },
 					extraEnv: [{ name: "NODE_NAME", valueFrom: { fieldRef: { fieldPath: "spec.nodeName" } } }],
@@ -92,8 +107,11 @@ export class LogsChart extends Chart {
 	}
 }
 
-/** Alloy's pipeline: every container's log on this node, labelled with where it came from, into Loki. */
-function alloyConfig(lokiPushUrl: string) {
+/**
+ * Alloy's pipelines: every container's log on this node, labelled with where it came from, into Loki; and traces from
+ * anywhere, labelled with the pod that sent them, into Tempo.
+ */
+function alloyConfig(lokiPushUrl: string, tempoOtlpEndpoint: string) {
 	return `
 discovery.kubernetes "pods" {
   role = "pod"
@@ -151,6 +169,42 @@ loki.process "pods" {
 loki.write "default" {
   endpoint {
     url = "${lokiPushUrl}"
+  }
+}
+
+otelcol.receiver.otlp "default" {
+  grpc {
+    endpoint = "0.0.0.0:${OTLP_GRPC_PORT}"
+  }
+  http {
+    endpoint = "0.0.0.0:${OTLP_HTTP_PORT}"
+  }
+  output {
+    traces = [otelcol.processor.k8sattributes.default.input]
+  }
+}
+
+otelcol.processor.k8sattributes "default" {
+  extract {
+    metadata = ["k8s.namespace.name", "k8s.pod.name", "k8s.deployment.name", "k8s.statefulset.name", "k8s.daemonset.name", "k8s.node.name"]
+  }
+  output {
+    traces = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "${tempoOtlpEndpoint}"
+    tls {
+      insecure = true
+    }
   }
 }
 `;

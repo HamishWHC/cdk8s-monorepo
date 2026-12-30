@@ -31,7 +31,7 @@ const has = (group: IdPGroup) => `contains(groups[*], '${group.name}')`;
 
 export interface GrafanaChartProps extends NamespacedChartProps {
 	/** Where the provisioned datasources are. */
-	datasources: { prometheus: string; loki: string };
+	datasources: { prometheus: string; loki: string; tempo: string };
 	pocketId: PocketIDChart;
 }
 
@@ -147,9 +147,50 @@ export class GrafanaChart extends Chart {
 								type: "prometheus",
 								url: props.datasources.prometheus,
 								isDefault: true,
-								jsonData: { timeInterval: "30s" },
+								jsonData: {
+									timeInterval: "30s",
+									exemplarTraceIdDestinations: [{ name: "trace_id", datasourceUid: "tempo" }],
+								},
 							},
-							{ name: "Loki", uid: "loki", type: "loki", url: props.datasources.loki },
+							{
+								name: "Loki",
+								uid: "loki",
+								type: "loki",
+								url: props.datasources.loki,
+								jsonData: {
+									derivedFields: [
+										{
+											name: "Trace",
+											matcherRegex: '(?:trace_?id|traceID)["=:\\s]+"?(\\w+)',
+											// `$$` is a literal `$` in Grafana's provisioning files.
+											url: "$${__value.raw}",
+											datasourceUid: "tempo",
+										},
+									],
+								},
+							},
+							{
+								name: "Tempo",
+								uid: "tempo",
+								type: "tempo",
+								url: props.datasources.tempo,
+								jsonData: {
+									// Alloy labels spans with the k8s.* attributes, and logs with namespace and pod.
+									tracesToLogsV2: {
+										datasourceUid: "loki",
+										spanStartTimeShift: "-5m",
+										spanEndTimeShift: "5m",
+										filterByTraceID: true,
+										tags: [
+											{ key: "k8s.namespace.name", value: "namespace" },
+											{ key: "k8s.pod.name", value: "pod" },
+										],
+									},
+									tracesToMetrics: { datasourceUid: "prometheus" },
+									serviceMap: { datasourceUid: "prometheus" },
+									nodeGraph: { enabled: true },
+								},
+							},
 						],
 					},
 				},
