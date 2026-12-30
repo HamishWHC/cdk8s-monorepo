@@ -39,6 +39,7 @@ Everything that waits on the NAS (its S3 server and NFS shares), in rough order:
 
 - [x] Grafana stack: Prometheus, Loki, Tempo, Grafana, alerting to Discord (docs/observability.md)
 - [ ] Latency and uptime probes into Grafana (blackbox exporter), in place of smokeping
+- [ ] API server traces, once Talos can give it a tracing config file ([siderolabs/talos#15387](https://github.com/siderolabs/talos/issues/15387))
 
 ## Networking
 
