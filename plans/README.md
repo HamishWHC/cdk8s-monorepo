@@ -17,8 +17,9 @@ Sections, as relevant: Goal, Decisions so far (including my stated preferences),
 
 ## Index
 
-| Plan                                             | Area    | Status                      |
-| ------------------------------------------------ | ------- | --------------------------- |
-| [homelab-deployments.md](homelab-deployments.md) | homelab | proposed (stage 1 in place) |
-| [homelab-secrets.md](homelab-secrets.md)         | homelab | in progress                 |
-| [homelab-vms.md](homelab-vms.md)                 | homelab | proposed                    |
+| Plan                                                 | Area    | Status                      |
+| ---------------------------------------------------- | ------- | --------------------------- |
+| [homelab-deployments.md](homelab-deployments.md)     | homelab | proposed (stage 1 in place) |
+| [homelab-observability.md](homelab-observability.md) | homelab | proposed                    |
+| [homelab-secrets.md](homelab-secrets.md)             | homelab | in progress                 |
+| [homelab-vms.md](homelab-vms.md)                     | homelab | proposed                    |
