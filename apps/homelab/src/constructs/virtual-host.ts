@@ -31,7 +31,7 @@ export interface VirtualHostProps {
 	 * @default true
 	 */
 	redirectHttpToHttps?: boolean;
-	/** The LAN Gateway's ports. */
+	/** The LAN Gateway's ports. Others than the defaults also need allowing in the Envoy pods' ingress policy. */
 	ports?: {
 		http?: number;
 		https?: number;

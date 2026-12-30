@@ -1,14 +1,20 @@
-import { Chart, Include } from "cdk8s";
+import { Chart, Include, JsonPatch } from "cdk8s";
 import type { Construct } from "constructs";
-import { EnvoyGatewayClass, PUBLIC_PORT, type OTLPServiceRef } from "../../constructs/envoy-gateway-class";
+import {
+	EnvoyGatewayClass,
+	envoyContainerPort,
+	LAN_PORTS,
+	PUBLIC_PORT,
+	type OTLPServiceRef,
+} from "../../constructs/envoy-gateway-class";
 import { HelmRelease } from "../../constructs/helm-release";
 import { LANOnlyFallback } from "../../constructs/lan-only-fallback";
 import {
 	CiliumNetworkPolicy,
-	CiliumNetworkPolicySpecIngressDenyFromEndpointsMatchExpressionsOperator,
-	CiliumNetworkPolicySpecIngressDenyFromEntities,
-	CiliumNetworkPolicySpecIngressDenyToPortsPortsProtocol,
+	CiliumNetworkPolicySpecIngressFromEntities,
+	CiliumNetworkPolicySpecIngressToPortsPortsProtocol,
 } from "../../imports/cilium.io";
+import type { PodSelector } from "../../utils/types";
 import { PodMonitor } from "../../imports/monitoring.coreos.com";
 import { getConfig } from "../../schema/config";
 import type { NamespacedChartProps } from "../../utils/types";
@@ -23,6 +29,13 @@ const GATEWAY_API_CRDS_URL = `https://github.com/kubernetes-sigs/gateway-api/rel
 /** Where the tunnel's `cloudflared` pods run, the only ones allowed to reach the public port. */
 export const TUNNEL_NAMESPACE = "cloudflare-tunnel";
 export const TUNNEL_POD_LABELS = { "app.kubernetes.io/name": "cloudflared" };
+const ENVOY_METRICS_PORT = 19001;
+const TCP = CiliumNetworkPolicySpecIngressToPortsPortsProtocol.TCP;
+
+/** A policy's `toPorts` for listeners on these ports. */
+function tcp(...ports: number[]) {
+	return [{ ports: ports.map((port) => ({ port: String(envoyContainerPort(port)), protocol: TCP })) }];
+}
 
 export class EnvoyGatewayChart extends Chart {
 	gatewayAPICRDs: Include;
@@ -30,8 +43,11 @@ export class EnvoyGatewayChart extends Chart {
 	release: HelmRelease;
 
 	gatewayClass: EnvoyGatewayClass;
-	/** Keeps everything but the tunnel off the public port, which merged Gateways open on the LAN address too. */
-	publicPortPolicy: CiliumNetworkPolicy;
+	/**
+	 * What may reach the Envoy pods. Merged Gateways share one Service, so the public port is open on the LAN address
+	 * too: only the tunnel may use it.
+	 */
+	ingressPolicy: CiliumNetworkPolicy;
 	/** The public catch-all: the "LAN or VPN only" page. */
 	lanOnly: LANOnlyFallback;
 	/** The controller's metrics and every gateway's Envoy's, with `features.monitoring`. */
@@ -52,7 +68,7 @@ export class EnvoyGatewayChart extends Chart {
 		});
 
 		this.gatewayClass = new EnvoyGatewayClass(this, "gateway-class");
-		this.publicPortPolicy = this.createPublicPortPolicy();
+		this.ingressPolicy = this.createIngressPolicy();
 		this.lanOnly = new LANOnlyFallback(this, "lan-only", {
 			domain: getConfig(this).domains.main.domain,
 			gatewayClass: this.gatewayClass,
@@ -83,23 +99,12 @@ export class EnvoyGatewayChart extends Chart {
 	}
 
 	/**
-	 * Denies the public port to everyone but `cloudflared`'s pods, and changes nothing else: deny rules can't make
-	 * exceptions, so it denies every other identity, and turns off the default deny an ingress policy would bring.
+	 * An allow-list for the Envoy pods: the LAN ports from anywhere (LAN and VPN clients through the LoadBalancer, and
+	 * pods resolving app hostnames to it), and the public port only from `cloudflared`. Probes come from the node, which
+	 * Cilium always allows. `allowScrapesFrom` adds Prometheus.
 	 */
-	private createPublicPortPolicy() {
-		const toPorts = [
-			{
-				ports: [
-					{
-						port: String(PUBLIC_PORT),
-						protocol: CiliumNetworkPolicySpecIngressDenyToPortsPortsProtocol.TCP,
-					},
-				],
-			},
-		];
-		const Entities = CiliumNetworkPolicySpecIngressDenyFromEntities;
-		const { NOT_IN } = CiliumNetworkPolicySpecIngressDenyFromEndpointsMatchExpressionsOperator;
-		return new CiliumNetworkPolicy(this, "public-port", {
+	private createIngressPolicy() {
+		return new CiliumNetworkPolicy(this, "ingress", {
 			metadata: {},
 			spec: {
 				endpointSelector: {
@@ -109,54 +114,32 @@ export class EnvoyGatewayChart extends Chart {
 						"gateway.envoyproxy.io/owning-gatewayclass": this.gatewayClass.gatewayClass.name,
 					},
 				},
-				enableDefaultDeny: { ingress: false, egress: false },
-				ingressDeny: [
+				ingress: [
+					{ fromEntities: [CiliumNetworkPolicySpecIngressFromEntities.ALL], toPorts: tcp(...LAN_PORTS) },
 					{
-						// Outside the cluster (the LAN, through the LoadBalancer), nodes, and anything unmanaged.
-						fromEntities: [
-							Entities.WORLD,
-							Entities.HOST,
-							Entities.REMOTE_HYPHEN_NODE,
-							Entities.KUBE_HYPHEN_APISERVER,
-							Entities.INGRESS,
-							Entities.UNMANAGED,
-							Entities.INIT,
-							Entities.HEALTH,
-						],
-						toPorts,
-					},
-					{
-						// Pods in any other namespace.
 						fromEndpoints: [
 							{
-								matchExpressions: [
-									{
-										key: "k8s:io.kubernetes.pod.namespace",
-										operator: NOT_IN,
-										values: [TUNNEL_NAMESPACE],
-									},
-								],
+								matchLabels: {
+									"k8s:io.kubernetes.pod.namespace": TUNNEL_NAMESPACE,
+									...TUNNEL_POD_LABELS,
+								},
 							},
 						],
-						toPorts,
-					},
-					{
-						// Pods in the tunnel's namespace that aren't cloudflared.
-						fromEndpoints: [
-							{
-								matchLabels: { "k8s:io.kubernetes.pod.namespace": TUNNEL_NAMESPACE },
-								matchExpressions: Object.entries(TUNNEL_POD_LABELS).map(([key, value]) => ({
-									key,
-									operator: NOT_IN,
-									values: [value],
-								})),
-							},
-						],
-						toPorts,
+						toPorts: tcp(PUBLIC_PORT),
 					},
 				],
 			},
 		});
+	}
+
+	/** Lets these pods scrape every Envoy's metrics (`proxyMonitor`). */
+	allowScrapesFrom(pods: PodSelector) {
+		this.ingressPolicy.addJsonPatch(
+			JsonPatch.add("/spec/ingress/-", {
+				fromEndpoints: [{ matchLabels: { "k8s:io.kubernetes.pod.namespace": pods.namespace, ...pods.labels } }],
+				toPorts: tcp(ENVOY_METRICS_PORT),
+			}),
+		);
 	}
 
 	/** Traces every request through the gateway (see `EnvoyGatewayClass.traceTo`). */

@@ -22,6 +22,13 @@ export interface OTLPServiceRef {
  * too: a `CiliumNetworkPolicy` on the Envoy pods only lets the tunnel's pods reach it.
  */
 export const PUBLIC_PORT = 8443;
+/** The ports of every LAN Gateway's listeners (`VirtualHost`'s defaults). */
+export const LAN_PORTS = [80, 443];
+
+/** The port Envoy listens on inside its pod for a listener's port: Envoy Gateway moves privileged ports up by 10000. */
+export function envoyContainerPort(port: number) {
+	return port < 1024 ? port + 10000 : port;
+}
 
 /** The gateway class every `VirtualHost` uses: one Envoy, merging all their Gateways, on a LoadBalancer Service. */
 export class EnvoyGatewayClass extends Construct {
