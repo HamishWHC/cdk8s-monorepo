@@ -10,7 +10,7 @@ out="${1:?usage: render.sh <out-dir>}"
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here"
 
-for tool in talosctl sops yq jq curl; do
+for tool in talosctl sops secretspec yq jq curl; do
 	command -v "$tool" >/dev/null || { echo "render.sh: $tool is not installed" >&2; exit 1; }
 done
 
@@ -34,7 +34,9 @@ schematic="$(curl -fsS -X POST --data-binary @schematic.yaml https://factory.tal
 mkdir -p "$out"
 chmod 700 "$out"
 trap 'rm -f "$out/secrets.yaml" "$out/controlplane.yaml"' EXIT
-(umask 077 && sops decrypt secrets.sops.yaml >"$out/secrets.yaml")
+# The age key is in 1Password, read through secretspec (1Password asks to approve it).
+(umask 077 && secretspec run --file ../secretspec.toml --profile prod --reason "Rendering the Talos machine configs" -- \
+	sops decrypt secrets.sops.yaml >"$out/secrets.yaml")
 
 talosctl gen config "$name" "$endpoint" \
 	--with-secrets "$out/secrets.yaml" \

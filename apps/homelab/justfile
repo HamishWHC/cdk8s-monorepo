@@ -44,6 +44,11 @@ deploy env="prod":
     pnpm --silent cli synth --env {{ env }} >"$manifests"
     kapp deploy --app homelab --file "$manifests" --diff-changes
 
+# Place the 1Password token in the real cluster before the first deploy (docs/secrets.md). --force replaces it.
+[group("app")]
+bootstrap-secrets *args:
+    scripts/bootstrap-secrets.sh prod --kubeconfig "$KUBECONFIG" {{ args }}
+
 # ---------------------------------------------------------------------------------------------------------------------
 # The local cluster: Talos in Docker, with the real cluster's versions and patches (src/cli.ts)
 
@@ -98,6 +103,11 @@ talos-gen-secrets:
     talosctl gen secrets --force --output-file "$plain" --talos-version "$(yq -r .talos.version {{ cluster }})"
     sops encrypt --filename-override talos/secrets.sops.yaml --input-type yaml --output-type yaml "$plain" >talos/secrets.sops.yaml
     echo "Wrote talos/secrets.sops.yaml. Commit it."
+
+# Open the secrets bundle in $EDITOR (decrypted with the age key from 1Password).
+[group("talos")]
+talos-edit-secrets:
+    secretspec run --profile prod --reason "Editing the Talos secrets bundle" -- sops talos/secrets.sops.yaml
 
 # Write the talosconfig for the real cluster to .talos/talosconfig (from the secrets bundle).
 [group("talos")]

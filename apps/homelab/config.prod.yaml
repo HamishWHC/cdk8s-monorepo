@@ -5,12 +5,17 @@ domains:
     credentials:
       provider: cloudflare
       zoneId: $MAIN_ZONE_ID
-      apiToken: $CLOUDFLARE_API_TOKEN
+      apiToken:
+        item: Cloudflare DNS
 dns:
   enable: true
 acme:
   enable: true
   email: hamish@hamishwhc.com
+secrets:
+  onePassword:
+    vault: Homelab
+    push: true
 images:
   destination: registry.homelab.hamishwhc.com
 features:

@@ -117,6 +117,9 @@ await cdk8sOpinionatedCli({
 						},
 						dns: { enable: false },
 						acme: { enable: false },
+						// Local clusters read their own vault, read-only, and keep generated secrets to themselves, so any
+						// number of them can run (see docs/secrets.md).
+						secrets: { onePassword: { vault: "Homelab Dev", push: false } },
 						images: {
 							...base.images,
 							destination: `${registry.name}:${registry.port}`,
@@ -137,6 +140,15 @@ await cdk8sOpinionatedCli({
 					env.config = config.data;
 
 					return { env };
+				},
+				// The 1Password token External Secrets reads Homelab Dev with: never in the manifests.
+				async preDeploy({ kubeconfig, kubeContext }) {
+					assert(kubeconfig !== null, "Talos local clusters have their own kubeconfig");
+					await execa(
+						path.join(APP_ROOT, "scripts/bootstrap-secrets.sh"),
+						["local", "--kubeconfig", kubeconfig, "--context", kubeContext],
+						{ stdout: "inherit", stderr: "inherit" },
+					);
 				},
 			},
 		},

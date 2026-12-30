@@ -22,6 +22,16 @@ export const Config = z.object({
 		pull: z.boolean().default(false),
 		noCache: z.boolean().default(false),
 	}),
+	secrets: z.object({
+		onePassword: z.object({
+			vault: z.string().describe("The 1Password vault the cluster's secrets are read from (and pushed to)"),
+			push: z
+				.boolean()
+				.describe(
+					"Whether generated secrets are backed up to the vault, so a rebuilt cluster gets the same values",
+				),
+		}),
+	}),
 	features: z
 		.object({
 			monitoring: featureToggle({}),

@@ -143,5 +143,11 @@ export interface BaseConfig<Arguments extends ArgTypes, Data, ParentArguments ex
 		preSynth?: (
 			ctx: SynthContext<Output<Arguments & ParentArguments & DefaultArgs>, Data>,
 		) => Awaitable<Data | void>;
+		/**
+		 * A function that will run once the cluster exists and images are built, just before the manifests are deployed
+		 * (not with `--synth` or `--build`). Use it to place what mustn't be in the manifests, e.g. a secret the cluster
+		 * bootstraps from. Target the cluster with the context's `kubeconfig` and `kubeContext`.
+		 */
+		preDeploy?: (ctx: SynthContext<Output<Arguments & ParentArguments & DefaultArgs>, Data>) => Awaitable<void>;
 	};
 }
