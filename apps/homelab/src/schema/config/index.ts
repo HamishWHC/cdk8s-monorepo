@@ -79,8 +79,14 @@ export const Config = z.object({
 				.describe(
 					"LoadBalancer addresses from Cilium's LB IPAM, announced with ARP (L2 announcements). Without it, LoadBalancer Services get node addresses (node IPAM), as the local cluster needs.",
 				),
+			lanOnlyPage: z
+				.boolean()
+				.default(true)
+				.describe(
+					'Whether LAN-only apps also get a public DNS record to the tunnel, where they answer with the "LAN or VPN only" page, so someone outside sees why it doesn\'t work rather than "not found". `VirtualHost`\'s `lanOnlyPage` overrides it per app.',
+				),
 		})
-		.default({}),
+		.prefault({}),
 	features: z
 		.object({
 			monitoring: featureToggle({}),
