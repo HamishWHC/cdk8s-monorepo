@@ -19,3 +19,21 @@ taints:
 labels:
   node.kubernetes.io/exclude-from-external-load-balancers:
     $patch: delete
+---
+# Metrics for Prometheus (src/constructs/control-plane-monitors.ts). The controller manager and scheduler serve them over
+# HTTPS with Kubernetes authorization, but only on localhost by default.
+apiVersion: v1alpha1
+kind: KubeControllerManagerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+apiVersion: v1alpha1
+kind: KubeSchedulerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+# etcd's metrics, on plain HTTP: the client port needs etcd's client certificates. Only metrics and health are served.
+apiVersion: v1alpha1
+kind: EtcdMemberConfig
+extraArgs:
+  listen-metrics-urls: http://0.0.0.0:2381
